@@ -1,0 +1,10 @@
+node_modules
+dist
+.work
+.vercel
+*.local
+.env
+.env.*
+.DS_Store
+*.epub
+*.txt
