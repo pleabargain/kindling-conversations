@@ -1,6 +1,10 @@
 # Kindling, in Blood
 
-**Live app: https://pleabargain.github.io/kindling-blood-lang/**
+## ▶ [Open the live app](https://pleabargain.github.io/kindling-blood-lang/)
+
+**https://pleabargain.github.io/kindling-blood-lang/**
+
+Written in the **[Blood programming language](https://github.com/anomalyco/blood)** and compiled to WebAssembly. [MIT licence](LICENSE).
 
 **Skip the small talk.** Kindling is a pocket deck of 360 original questions for dinners, road trips, dates and slow Sundays. It was created as a small way to combat loneliness.
 
@@ -56,6 +60,11 @@ On Windows, if linking the tests fails on `msvcrt.lib`, see [these notes](https:
 
 Pages serves `docs/` from `main`, so pushing a rebuilt `kindling.wasm` deploys it.
 
-## Credits
+## Licence
 
-Fonts: Fraunces and Manrope (SIL Open Font License). Icons: Lucide (ISC). Their licences are in `docs/licenses/`.
+The code and the prompts are [MIT](LICENSE). The bundled fonts and icons keep their own licences:
+
+- Fonts: Fraunces and Manrope (SIL Open Font License)
+- Icons: Lucide (ISC)
+
+Their licence texts are in `docs/licenses/`.

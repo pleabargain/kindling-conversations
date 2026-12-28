@@ -117,7 +117,7 @@ priv fn home_view(m: Model, mut h: str) {
         h.push("<span class='theme-icon' aria-hidden='true'>${icon(THEMES[t].icon, 21, "2.1")}</span><span class='theme-name'>$label</span><span class='theme-blurb'>${esc(THEMES[t].blurb)}</span>")
         h.push("<span class='theme-foot'><span>$PER_THEME prompts</span>${icon("arrow_up_right", 16, "2.3")}</span></button>")
     }
-    h.push("</div></section><p class='home-footnote'>No scores. No timer. No pressure. <span aria-hidden='true'>·</span> Just better talk.</p></div>")
+    h.push("</div></section><p class='home-footnote'>No scores. No timer. No pressure. <span aria-hidden='true'>·</span> Just better talk.</p><p class='home-footnote home-credit'>Written in <a href='https://github.com/anomalyco/blood'>Blood</a> and WebAssembly <span aria-hidden='true'>·</span> <a href='https://github.com/pleabargain/kindling-blood-lang'>Source code</a> (MIT)</p></div>")
 }
 
 priv fn prompt_card(card: u64, saved: bool, mut h: str) {

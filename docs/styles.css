@@ -2742,3 +2742,13 @@ svg {
     scroll-behavior: auto !important;
   }
 }
+
+/* Credit line added by the Blood port. */
+.home-footnote.home-credit {
+  margin-top: 6px;
+}
+
+.home-credit a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
