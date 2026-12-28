@@ -1,7 +1,0 @@
-*.epub
-*.txt
-.work
-.env
-.env.*
-.vercel
-.git

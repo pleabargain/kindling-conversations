@@ -1,0 +1,197 @@
+namespace kindling
+
+priv fn start() -> Model { new_model("2026-12-28", [], []) }
+
+priv fn send(mut m: Model, verb: str, arg: str) {
+    let seed: u64 = 42
+    let _ = update(mut m, verb, arg, mut seed)
+}
+
+priv fn session_len(m: Model) -> u64 {
+    if m.session is .Some(s) { return s.queue.len() }
+    0
+}
+
+priv fn words_only(s: str) -> str {
+    let out = ""
+    for c in std.text.lower(s).split(" ") {
+        out.push(c.replace("?", "").replace(".", "").replace(",", "").replace("'", ""))
+    }
+    out
+}
+
+test "the deck has five cards per mood in every theme" {
+    assert DECK.len() == THEMES.len() * PER_THEME
+    let counts: Vec<u64> = Vec.filled(THEMES.len() * MOODS.len(), 0)
+    for i in 0..DECK.len() {
+        assert mood_index(DECK[i].tone).is_some()
+        counts[theme_of(i) * MOODS.len() + mood_of(i)] += 1
+    }
+    for n in counts { assert n == 5 }
+}
+
+test "every card is plain ASCII, has a nudge, fits a phone and is unique" {
+    let seen = Set.new<str>()
+    for i in 0..DECK.len() {
+        for s in [DECK[i].text.clone(), DECK[i].nudge.clone()] {
+            assert s.trim().len() >= 12 && s.len() <= 160
+            for j in 0..s.len() { assert s.byte(j) < 128 }
+        }
+        assert seen.insert(words_only(DECK[i].text))
+    }
+}
+
+test "every theme, mood and control has an icon" {
+    for i in 0..THEMES.len() { assert !icon_body(THEMES[i].icon).is_empty() }
+    for i in 0..MOODS.len() { assert !icon_body(MOODS[i].icon).is_empty() }
+    for name in ["arrow_up_right", "arrow_right", "arrow_left", "bookmark", "lightbulb", "share", "shuffle", "sparkles", "close", "search", "chevron_down", "help", "house", "check", "layers", "compass", "flame"] {
+        assert !icon_body(name).is_empty()
+    }
+}
+
+test "card ids go both ways and bad ids are refused" {
+    for i in 0..DECK.len() { assert card_index(card_id(i)) == .Some(i) }
+    assert card_id(0) == "words-01"
+    assert card_id(359) == "play-30"
+    for bad in ["", "words", "words-", "words-00", "words-31", "nope-01", "words-x1", "-01"] {
+        assert card_index(bad) is .None
+    }
+}
+
+test "the daily pick matches the original app" {
+    assert daily_index("2026-12-28", 360) == 22
+    assert daily_index("2027-01-01", 360) == 168
+    assert daily_index("2024-02-29", 360) == 76
+    assert daily_index("2025-07-04", 360) == 359
+    assert daily_index("2026-06-15", 360) == 227
+    assert daily_index("2030-10-31", 360) == 175
+}
+
+test "a queue holds the pool once, unseen cards first" {
+    let pool = cards_in_mood(.Some(0))
+    assert pool.len() == 60
+    let seen = pool.slice(0, 20)
+    let seed: u64 = 7
+    let queue = build_queue(pool, .None, .None, seen, mut seed)
+    assert queue.len() == 60
+    for i in 0..60 { assert seen.contains(queue[i]) == (i >= 40) }
+    for card in pool { assert queue.contains(card) }
+    let led = build_queue(pool, .Some(pool[5]), .None, seen, mut seed)
+    assert led.len() == 60 && led[0] == pool[5]
+    let without = build_queue(pool, .None, .Some(pool[5]), [], mut seed)
+    assert without.len() == 59 && !without.contains(pool[5])
+    assert build_queue([9], .None, .Some(9), [], mut seed) == [9]
+}
+
+test "shuffles differ by seed and are repeatable" {
+    let one: u64 = 1
+    let same: u64 = 1
+    let two: u64 = 2
+    let a = build_queue(all_cards(), .None, .None, [], mut one)
+    assert a == build_queue(all_cards(), .None, .None, [], mut same)
+    assert a != build_queue(all_cards(), .None, .None, [], mut two)
+}
+
+test "search needs every word and reads theme and mood names" {
+    assert filtered_cards(.None, .None, "  ").len() == 360
+    assert filtered_cards(theme_index("money"), .None, "").len() == 30
+    assert filtered_cards(theme_index("money"), mood_index("debate"), "").len() == 5
+    assert filtered_cards(.None, .None, "MONEY worth playful").len() >= 5
+    assert filtered_cards(.None, .None, "buzzword").contains(3)
+    assert filtered_cards(.None, .None, "zzzz").is_empty()
+}
+
+test "drawing by vibe, turning and wrapping" {
+    let m = start()
+    send(mut m, "vibe", "story")
+    send(mut m, "draw", "")
+    assert session_len(m) == 60
+    let first = current_card(m)
+    send(mut m, "nudge", "")
+    assert m.nudge
+    send(mut m, "next", "")
+    assert current_card(m) != first && !m.nudge
+    send(mut m, "prev", "")
+    assert current_card(m) == first
+    send(mut m, "prev", "")
+    send(mut m, "next", "")
+    // Past the last card the pile is dealt again without the card that was on show.
+    assert session_len(m) == 59
+    send(mut m, "key", "Escape")
+    assert m.session.is_none()
+}
+
+test "saving, storing and drawing from saved" {
+    let m = start()
+    send(mut m, "save", "arts-02")
+    send(mut m, "save", "play-30")
+    assert ids_of(m.saved) == ["arts-02", "play-30"]
+    assert ids_of(saved_cards(m)) == ["play-30", "arts-02"]
+    send(mut m, "draw_saved", "")
+    assert current_card(m) == card_index("play-30")
+    send(mut m, "save", "play-30")
+    assert ids_of(m.saved) == ["arts-02"]
+    assert ids_of(m.recent) == ["play-30"]
+}
+
+test "one saved card can be shuffled" {
+    let m = start()
+    send(mut m, "save", "arts-02")
+    send(mut m, "draw_saved", "")
+    send(mut m, "shuffle", "")
+    assert session_len(m) == 1
+    assert render(m).contains("Only one card in this pile")
+}
+
+test "the recent list keeps the last sixty cards" {
+    let m = start()
+    send(mut m, "daily", "")
+    assert current_card(m) == .Some(daily_index("2026-12-28", 360))
+    for _ in 0..80 { send(mut m, "next", "") }
+    assert m.recent.len() == RECENT_LIMIT
+}
+
+test "explore resets its filters when entered again" {
+    let m = start()
+    send(mut m, "open_theme", "power")
+    send(mut m, "query", "rule")
+    send(mut m, "more", "")
+    assert has_filters(m) && m.limit == 24
+    send(mut m, "tab", "home")
+    send(mut m, "tab", "browse")
+    assert !has_filters(m) && m.limit == PAGE_SIZE
+}
+
+test "swipes need distance and a sideways direction" {
+    assert swipe_of("-80,10") == .Some(true)
+    assert swipe_of("80,-10") == .Some(false)
+    assert swipe_of("-40,0") is .None
+    assert swipe_of("-80,79") is .None
+    assert swipe_of("oops") is .None
+}
+
+test "typed text is escaped" {
+    let m = start()
+    send(mut m, "tab", "browse")
+    send(mut m, "query", "'><img src=x>")
+    let html = render(m)
+    assert !html.contains("<img") && html.contains("&#39;&gt;&lt;img")
+}
+
+test "share text names the theme and mood" {
+    assert share_text(0).contains("A question from Kindling - Words & Wit / Playful")
+}
+
+test "dates read as month and day" {
+    assert long_date("2026-12-28") == "December 28"
+    assert long_date("2027-01-05") == "January 5"
+}
+
+test "a request round-trips and stored ids survive" {
+    let reply = step("{\"model\":null,\"verb\":\"init\",\"arg\":\"\",\"seed\":1,\"day\":\"2026-12-28\",\"saved\":[\"arts-02\",\"gone-99\",\"arts-02\"],\"recent\":[]}")?
+    let r = std.json.decode<Reply>(reply)?
+    assert r.saved == ["arts-02"]
+    assert r.html.contains("Skip the <em>small talk.</em>")
+    let bad = step("{}") catch { std.json.Bad { .. } => "refused" }
+    assert bad == "refused"
+}

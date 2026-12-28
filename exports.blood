@@ -1,0 +1,52 @@
+/// The WebAssembly interface: one pure function from a request to a reply, both JSON.
+namespace kindling
+
+/// One message from the page. `model` is the last reply's model, or null to start; `saved` and
+/// `recent` are the stored card ids, read only when starting.
+@derive(std.Json)
+pub struct Request {
+    pub model: Option<Model>
+    pub verb: str
+    pub arg: str
+    pub seed: u64
+    pub day: str
+    pub saved: Vec<str>
+    pub recent: Vec<str>
+}
+
+/// The new state and page, the card ids to store, and what else the page must do.
+@derive(std.Json)
+pub struct Reply {
+    pub model: Model
+    pub html: str
+    pub saved: Vec<str>
+    pub recent: Vec<str>
+    pub share: str
+    pub scroll: str
+    pub handled: bool
+}
+
+/// Answers one request.
+pub fn step(request: str) -> str fails { std.json.Bad } {
+    let q = std.json.decode<Request>(request)?
+    let m = q.model ?? new_model(q.day, q.saved, q.recent)
+    m.day = q.day.clone()
+    let seed = q.seed
+    let fx = update(mut m, q.verb, q.arg, mut seed)
+    let html = render(m)
+    let saved = ids_of(m.saved)
+    let recent = ids_of(m.recent)
+    std.json.encode(Reply { model: move m, html, saved, recent, share: fx.share.clone(), scroll: fx.scroll.clone(), handled: fx.handled })
+}
+
+/// Writes the reply to `request` into `out` and returns its whole length, which may exceed
+/// `out.len()` when `out` is too small: call again with the same request and more room. Returns 0
+/// for a request that is not valid.
+@export("kd_step")
+pub fn kd_step(request: [u8], mut out: [u8]) -> u32 {
+    let text = std.text.from_utf8_slice(request) catch { std.Malformed { .. } => return 0 }
+    let reply = step(text) catch { std.json.Bad { .. } => return 0 }
+    let bytes = std.bytes.of_str(reply)
+    let _ = std.slice.copy_bytes(mut out, bytes)
+    bytes.len().to_u32()
+}

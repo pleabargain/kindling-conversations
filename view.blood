@@ -1,0 +1,293 @@
+/// Draws the whole page as HTML from the state. `data-on='verb:argument'` marks what a click
+/// sends back; `data-key` tells the page which elements are the same from one draw to the next.
+namespace kindling
+
+pub const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+/// `s` made safe for HTML text and quoted attributes.
+pub fn esc(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
+
+/// `December 28` for `2026-12-28`, or the key itself when it is not a date.
+pub fn long_date(day: str) -> str {
+    let parts = day.split("-")
+    if parts.len() != 3 { return esc(day) }
+    let month = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    let date = std.num.parse_u64(parts[2]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    if month == 0 || month > 12 { return esc(day) }
+    "${MONTHS[month - 1]} $date"
+}
+
+/// An icon; `width` is the stroke width and `fill` is `none` or `currentColor`.
+priv fn icon_with(name: str, size: u64, width: str, fill: str) -> str {
+    "<svg xmlns='http://www.w3.org/2000/svg' width='$size' height='$size' viewBox='0 0 24 24' fill='$fill' stroke='currentColor' stroke-width='$width' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true' focusable='false'>${icon_body(name)}</svg>"
+}
+
+priv fn icon(name: str, size: u64, width: str) -> str { icon_with(name, size, width, "none") }
+
+priv fn bookmark(size: u64, width: str, saved: bool) -> str {
+    icon_with("bookmark", size, width, if saved { "currentColor" } else { "none" })
+}
+
+/// `text` when `on`, otherwise nothing.
+priv fn only(on: bool, text: str) -> str { if on { text.clone() } else { "" } }
+
+priv fn plural(n: u64, one: str, many: str) -> str { if n == 1 { one.clone() } else { many.clone() } }
+
+/// The CSS variables that colour an element for its theme.
+priv fn theme_style(t: u64) -> str {
+    "--cat-accent:${THEMES[t].accent};--cat-soft:${THEMES[t].soft};--cat-ink:${THEMES[t].ink}"
+}
+
+priv fn eyebrow(text: str) -> str {
+    "<p class='eyebrow'><span class='eyebrow-dot' aria-hidden='true'></span>$text</p>"
+}
+
+priv fn header_view(m: Model, mut h: str) {
+    h.push("<header class='site-header'><div class='header-inner'>")
+    h.push("<button type='button' class='brand' data-on='tab:home' aria-label='Kindling, go to home'><span class='brand-mark' aria-hidden='true'>${icon("flame", 17, "2.6")}</span><span class='brand-word'>Kindling</span></button>")
+    h.push("<nav class='desktop-nav' aria-label='Primary'>")
+    for (id, label) in [("home", "Home"), ("browse", "Explore"), ("saved", "Saved")] {
+        let on = m.tab == id
+        h.push("<button type='button' class='desktop-nav-link ${only(on, "is-active")}' ${only(on, "aria-current='page'")} data-on='tab:$id'>$label")
+        if id == "saved" && !m.saved.is_empty() { h.push("<span class='nav-count'>${m.saved.len()}</span>") }
+        h.push("</button>")
+    }
+    h.push("</nav><div class='header-right'><span class='header-stat'><span class='header-stat-dot' aria-hidden='true'></span>${DECK.len()} questions</span>")
+    h.push("<button type='button' class='header-draw' data-on='draw'>${icon("shuffle", 16, "2")}Draw a card</button></div></div></header>")
+}
+
+priv fn vibe_chip(id: str, label: str, icon_name: str, on: bool) -> str {
+    "<button type='button' class='vibe-chip' aria-pressed='$on' data-on='vibe:$id'><span class='chip-icon' aria-hidden='true'>${icon(icon_name, 15, "2.2")}</span>$label</button>"
+}
+
+priv fn daily_view(m: Model, mut h: str) {
+    let card = daily_index(m.day, DECK.len())
+    let t = theme_of(card)
+    let d = mood_of(card)
+    let saved = m.saved.contains(card)
+    h.push("<article class='daily-card' style='${theme_style(t)}' aria-labelledby='daily-prompt'><div class='daily-top'>")
+    h.push("<span class='badge-label'>${icon("flame", 14, "2.4")}Today&#39;s spark</span><span class='daily-date'>${long_date(m.day)} · No. ${two_digits(card + 1)}</span></div>")
+    h.push("<p class='daily-prompt' id='daily-prompt'>${esc(DECK[card].text)}</p><div class='daily-meta'>")
+    h.push("<span class='meta-pill'>${icon(THEMES[t].icon, 13, "2.2")}${esc(THEMES[t].label)}</span><span class='meta-pill'>${icon(MOODS[d].icon, 13, "2.2")}${MOODS[d].label}</span></div>")
+    h.push("<div class='daily-actions'><button type='button' class='daily-open' data-on='daily'><span>Talk about this</span><span class='daily-open-icon' aria-hidden='true'>${icon("arrow_right", 18, "2.3")}</span></button>")
+    let label = if saved { "Remove today’s spark from saved" } else { "Save today’s spark" }
+    h.push("<button type='button' class='icon-btn daily-save ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$label' data-on='save:${card_id(card)}'>${bookmark(19, "2.1", saved)}</button></div></article>")
+}
+
+priv fn home_view(m: Model, mut h: str) {
+    let vibe_label = "All vibes"
+    let vibe_about = "A mix of playful, deep, and everything in between."
+    let deal = "Deal me a question"
+    if m.vibe is .Some(v) {
+        vibe_label = MOODS[v].label.clone()
+        vibe_about = MOODS[v].about.clone()
+        deal = "Deal me a ${std.text.lower(MOODS[v].label)} card"
+    }
+    let count = cards_in_mood(m.vibe).len()
+
+    h.push("<div class='view home-view' data-key='home'><section class='hero' aria-labelledby='hero-title'><div class='hero-copy'>")
+    h.push(eyebrow("A pocket deck for better conversations"))
+    h.push("<h1 id='hero-title'>Skip the <em>small talk.</em></h1></div><div class='hero-side'>")
+    h.push("<p>${DECK.len()} original questions for stories, friendly debates, and the kind of night people remember.</p><p class='hero-side-note'>Pick a vibe. Deal a card. See where it goes.</p></div></section>")
+
+    h.push("<section class='vibe-section' aria-labelledby='vibe-title'><div class='vibe-head'><h2 id='vibe-title' class='mini-heading'>Set the mood</h2><p class='vibe-current' aria-live='polite'>$vibe_about</p></div>")
+    h.push("<div class='vibe-row' role='group' aria-label='Choose a conversation mood'>")
+    h.push(vibe_chip("all", "All vibes", "layers", m.vibe.is_none()))
+    for i in 0..MOODS.len() {
+        h.push(vibe_chip(MOODS[i].id, MOODS[i].label, MOODS[i].icon, m.vibe == .Some(i)))
+    }
+    h.push("</div></section>")
+
+    h.push("<div class='home-grid'><section class='draw-panel' aria-labelledby='draw-title'>")
+    h.push("<div class='deck-art' aria-hidden='true'><span class='deck-card deck-card-a'></span><span class='deck-card deck-card-b'></span><span class='deck-card deck-card-c'>${icon("sparkles", 22, "1.8")}</span></div>")
+    h.push("<div class='draw-panel-copy'><p class='eyebrow eyebrow-on-dark'><span class='eyebrow-dot' aria-hidden='true'></span>The deck</p><h2 id='draw-title'>A better question is waiting.</h2>")
+    h.push("<p>One tap pulls a random card for the mood you chose. Skip anything that doesn&#39;t fit. There are no wrong answers here.</p></div>")
+    h.push("<div class='draw-panel-action'><button type='button' class='btn-deal' data-on='draw'><span>$deal</span><span class='btn-deal-icon' aria-hidden='true'>${icon("arrow_right", 21, "2.3")}</span></button>")
+    h.push("<p class='draw-panel-foot'>Shuffling $count ${plural(count, "card", "cards")} · $vibe_label</p></div></section>")
+    daily_view(m, mut h)
+    h.push("</div>")
+
+    h.push("<section class='themes-section' aria-labelledby='themes-title'><div class='section-head'><div>${eyebrow("Browse by theme")}<h2 id='themes-title'>Pick a door.</h2></div>")
+    h.push("<button type='button' class='text-link' data-on='open_theme:all'>See all ${DECK.len()}${icon("arrow_up_right", 16, "2.3")}</button></div><div class='themes-grid'>")
+    for t in 0..THEMES.len() {
+        let label = esc(THEMES[t].label)
+        h.push("<button type='button' class='theme-card' style='${theme_style(t)}' aria-label='Explore $label: $PER_THEME prompts' data-on='open_theme:${THEMES[t].id}'>")
+        h.push("<span class='theme-icon' aria-hidden='true'>${icon(THEMES[t].icon, 21, "2.1")}</span><span class='theme-name'>$label</span><span class='theme-blurb'>${esc(THEMES[t].blurb)}</span>")
+        h.push("<span class='theme-foot'><span>$PER_THEME prompts</span>${icon("arrow_up_right", 16, "2.3")}</span></button>")
+    }
+    h.push("</div></section><p class='home-footnote'>No scores. No timer. No pressure. <span aria-hidden='true'>·</span> Just better talk.</p></div>")
+}
+
+priv fn prompt_card(card: u64, saved: bool, mut h: str) {
+    let t = theme_of(card)
+    let d = mood_of(card)
+    let id = card_id(card)
+    let text = esc(DECK[card].text)
+    h.push("<article class='prompt-card' data-key='$id' style='${theme_style(t)}'><button type='button' class='prompt-card-open' data-on='card:$id'>")
+    h.push("<span class='prompt-card-meta'>${icon(THEMES[t].icon, 13, "2.3")}${esc(THEMES[t].label)}<span class='meta-sep' aria-hidden='true'>·</span>${icon(MOODS[d].icon, 13, "2.3")}${MOODS[d].label}</span>")
+    h.push("<span class='prompt-card-text'>$text</span><span class='prompt-card-foot'>Open card${icon("arrow_up_right", 16, "2.3")}</span></button>")
+    let label = if saved { "Remove from saved" } else { "Save prompt" }
+    h.push("<button type='button' class='icon-btn prompt-card-save ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$label: $text' data-on='save:$id'>${bookmark(18, "2.1", saved)}</button></article>")
+}
+
+priv fn browse_view(m: Model, mut h: str) {
+    let found = filtered_cards(m.theme, m.mood, m.query)
+    let n = found.len()
+    let shown = std.num.min(n, m.limit)
+    let left = n - shown
+    let filters = has_filters(m)
+
+    h.push("<div class='view browse-view' data-key='browse'><header class='page-heading'><div>${eyebrow("Explore the deck")}<h1>Find your next spark.</h1></div>")
+    h.push("<p class='page-heading-side'>Search all ${DECK.len()} questions, or narrow them down by theme and mood.</p></header>")
+    h.push("<section class='browse-controls' aria-label='Filter prompts'><div class='browse-tools'><label class='search-field'>${icon("search", 19, "2.2")}<span class='sr-only'>Search questions</span>")
+    h.push("<input type='search' value='${esc(m.query)}' placeholder='Search questions, themes, or moods' autocomplete='off' data-input='query'>")
+    if !m.query.is_empty() { h.push("<button type='button' class='search-clear' aria-label='Clear search' data-on='query:'>${icon("close", 16, "2.5")}</button>") }
+    let mood_id = if m.mood is .Some(d) { MOODS[d].id.clone() } else { "all" }
+    h.push("</label><label class='mood-select'><span class='sr-only'>Filter by mood</span>${icon("layers", 18, "2.2")}<select data-input='mood' data-value='$mood_id'><option value='all'>Any mood</option>")
+    for i in 0..MOODS.len() {
+        h.push("<option value='${MOODS[i].id}'>${MOODS[i].label}</option>")
+    }
+    h.push("</select>${icon("chevron_down", 17, "2.3")}</label></div><div class='theme-filter-row' role='group' aria-label='Filter by theme'>")
+    h.push("<button type='button' class='filter-chip' aria-pressed='${m.theme.is_none()}' data-on='theme:all'>All themes</button>")
+    for t in 0..THEMES.len() {
+        h.push("<button type='button' class='filter-chip' aria-pressed='${m.theme == .Some(t)}' data-on='theme:${THEMES[t].id}'><span class='filter-dot' style='background-color:${THEMES[t].accent}' aria-hidden='true'></span>${esc(THEMES[t].label)}</button>")
+    }
+    h.push("</div></section>")
+
+    let tail = if !filters { " in the deck" } else if n == 1 { " matches your filters" } else { " match your filters" }
+    h.push("<div class='results-bar'><p class='results-count' aria-live='polite'><strong>$n</strong> ${plural(n, "question", "questions")}$tail</p>")
+    if filters { h.push("<button type='button' class='text-link' data-on='clear'>Clear filters${icon("close", 15, "2.4")}</button>") }
+    h.push("</div>")
+
+    if n == 0 {
+        h.push("<div class='empty-state' data-key='empty'><span class='empty-icon' aria-hidden='true'>${icon("search", 28, "1.8")}</span><h2>No sparks match that mix.</h2><p>Try a different word, a broader theme, or another mood.</p>")
+        h.push("<button type='button' class='btn-secondary' data-on='clear'>Clear filters</button></div>")
+    } else {
+        h.push("<div class='prompt-grid' data-key='grid'>")
+        for i in 0..shown {
+            prompt_card(found[i], m.saved.contains(found[i]), mut h)
+        }
+        h.push("</div>")
+        if left > 0 {
+            h.push("<div class='load-more-wrap' data-key='more'><button type='button' class='btn-secondary' data-on='more'>Show ${std.num.min(PAGE_SIZE, left)} more${icon("chevron_down", 18, "2.3")}</button>")
+            h.push("<p class='load-more-note'>$left more ${plural(left, "question", "questions")} waiting</p></div>")
+        }
+    }
+    h.push("</div>")
+}
+
+priv fn saved_view(m: Model, mut h: str) {
+    let cards = saved_cards(m)
+    let n = cards.len()
+    h.push("<div class='view saved-view' data-key='saved'><header class='page-heading saved-heading'><div>${eyebrow("Your collection")}<h1>Saved for later.</h1></div>")
+    if n > 0 {
+        h.push("<div class='saved-heading-actions'><p class='page-heading-side'>$n ${plural(n, "question", "questions")} ready for your next good talk.</p>")
+        h.push("<button type='button' class='btn-primary' data-on='draw_saved'>${icon("sparkles", 17, "2.3")}Draw from saved</button></div>")
+    }
+    h.push("</header>")
+    if n > 0 {
+        h.push("<div class='prompt-grid' data-key='grid'>")
+        for card in cards { prompt_card(card, true, mut h) }
+        h.push("</div>")
+    } else {
+        h.push("<div class='empty-state saved-empty' data-key='empty'><div class='empty-stack' aria-hidden='true'><span class='empty-card empty-card-back'></span><span class='empty-card empty-card-front'>${icon("bookmark", 30, "1.8")}</span></div>")
+        h.push("<h2>Nothing saved. Yet.</h2><p>Tap the bookmark on any question to keep it here for the next dinner, road trip, or slow Sunday.</p>")
+        h.push("<button type='button' class='btn-primary' data-on='open_theme:all'>${icon("compass", 17, "2.3")}Explore the deck</button></div>")
+    }
+    h.push("</div>")
+}
+
+priv fn nav_tab(m: Model, id: str, label: str, icon_name: str) -> str {
+    let on = m.tab == id && !m.tips
+    let picture = icon(icon_name, 21, "2")
+    if id == "saved" {
+        let n = m.saved.len()
+        let badge = if n == 0 { "" } else if n > 9 { "<span class='bottom-badge'>9+</span>" } else { "<span class='bottom-badge'>$n</span>" }
+        picture = "<span class='bottom-icon-wrap'>$picture$badge</span>"
+    }
+    "<button type='button' class='bottom-tab ${only(on, "is-active")}' ${only(on, "aria-current='page'")} data-on='tab:$id'>$picture<span>$label</span></button>"
+}
+
+priv fn bottom_nav(m: Model, mut h: str) {
+    h.push("<nav class='bottom-nav' aria-label='Primary'>")
+    h.push(nav_tab(m, "home", "Home", "house"))
+    h.push(nav_tab(m, "browse", "Explore", "compass"))
+    h.push("<div class='bottom-fab-slot' aria-hidden='true'></div>")
+    h.push(nav_tab(m, "saved", "Saved", "bookmark"))
+    h.push("<button type='button' class='bottom-tab ${only(m.tips, "is-active")}' aria-haspopup='dialog' data-on='tips'>${icon("help", 21, "2")}<span>Tips</span></button>")
+    h.push("<button type='button' class='draw-fab' data-on='draw' aria-label='Draw a random question'>${icon("sparkles", 22, "2.3")}<span>Draw</span></button></nav>")
+}
+
+priv fn draw_modal(m: Model, s: Session, mut h: str) {
+    let card = s.queue[s.at]
+    let t = theme_of(card)
+    let d = mood_of(card)
+    let id = card_id(card)
+    let saved = m.saved.contains(card)
+    let style = theme_style(t)
+    h.push("<div class='draw-overlay' data-key='draw' data-backdrop='close' style='$style'><section class='draw-shell' role='dialog' aria-modal='true' aria-labelledby='draw-prompt'><div class='draw-topbar'>")
+    h.push("<button type='button' class='round-btn draw-close' data-on='close' data-autofocus aria-label='Close card'>${icon("close", 21, "2.4")}</button>")
+    h.push("<div class='draw-progress' aria-live='polite'><span class='draw-progress-label'>${esc(s.label)}</span><span class='draw-progress-count'>${two_digits(s.at + 1)} <i>/</i> ${two_digits(s.queue.len())}</span></div>")
+    h.push("<button type='button' class='round-btn' data-on='prev' aria-label='Previous card' title='Previous card'>${icon("arrow_left", 20, "2.3")}</button></div>")
+
+    h.push("<div class='draw-stage' data-swipe><article class='draw-card' data-key='$id' style='$style'><div class='draw-card-top'>")
+    h.push("<span class='draw-category'><span class='draw-category-icon' aria-hidden='true'>${icon(THEMES[t].icon, 17, "2.2")}</span>${esc(THEMES[t].label)}</span>")
+    h.push("<span class='draw-tone'>${icon(MOODS[d].icon, 14, "2.3")}${MOODS[d].label}</span></div>")
+    h.push("<div class='draw-body'><h2 class='draw-prompt' id='draw-prompt'>${esc(DECK[card].text)}</h2><div class='nudge-area'>")
+    if m.nudge {
+        h.push("<div class='nudge-box' role='note'><span class='nudge-label'>${icon("lightbulb", 15, "2.3")}Need a nudge?</span><p>${esc(DECK[card].nudge)}</p></div>")
+    } else {
+        h.push("<button type='button' class='nudge-btn' aria-expanded='false' data-on='nudge'>${icon("sparkles", 16, "2.2")}Need a nudge?<span>Get a follow-up</span></button>")
+    }
+    h.push("</div></div><div class='draw-card-foot'><span>Swipe or use the arrow keys</span><span class='draw-card-mark' aria-hidden='true'>Kindling</span></div></article></div>")
+
+    let (save_label, save_title, save_text) = if saved { ("Remove from saved", "Remove from saved", "Saved") } else { ("Save this card", "Save card", "Save") }
+    h.push("<div class='draw-actions'><button type='button' class='draw-action ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$save_label' title='$save_title' data-on='save:$id'>${bookmark(19, "2.2", saved)}<span>$save_text</span></button>")
+    h.push("<button type='button' class='draw-action' aria-label='Share this question' title='Share or copy' data-on='share'>${icon("share", 19, "2.2")}<span>Share</span></button>")
+    h.push("<button type='button' class='draw-action' aria-label='Shuffle the deck' title='Shuffle' data-on='shuffle'>${icon("shuffle", 19, "2.2")}<span>Shuffle</span></button>")
+    h.push("<button type='button' class='draw-next' data-on='next'><span>Next card</span><span class='draw-next-icon' aria-hidden='true'>${icon("arrow_right", 21, "2.4")}</span></button></div></section></div>")
+}
+
+priv fn tips_sheet(mut h: str) {
+    h.push("<div class='sheet-overlay' data-key='tips' data-backdrop='close'><section class='tips-sheet' role='dialog' aria-modal='true' aria-labelledby='tips-title'>")
+    h.push("<div class='tips-head'><span class='tips-mark' aria-hidden='true'>${icon("flame", 21, "2.3")}</span><button type='button' class='round-btn' data-on='close' data-autofocus aria-label='Close tips'>${icon("close", 20, "2.4")}</button></div>")
+    h.push(eyebrow("How to play"))
+    h.push("<h2 id='tips-title'>A little less awkward.</h2><p class='tips-intro'>Kindling takes about ten seconds to learn. The conversation is the main event.</p><ol class='tips-list'>")
+    let n: u64 = 0
+    for (title, body) in [
+        ("Set the mood.", "Pick a vibe on the home screen. Playful is for easy laughs. Reflect is for slower, honest answers."),
+        ("Deal a card.", "Read it out loud. The person who drew answers first, or passes it to someone else."),
+        ("Take a nudge.", "If the table goes quiet, tap “Need a nudge?” for a follow-up question that opens things up."),
+        ("Skip with zero guilt.", "Not every question fits every table. Tap “Next card” and keep moving."),
+    ] {
+        n += 1
+        h.push("<li><span class='tip-number' aria-hidden='true'>$n</span><div><h3>$title</h3><p>$body</p></div></li>")
+    }
+    h.push("</ol><div class='tips-foot'><p>No timer. No score. No wrong answers.</p><button type='button' class='btn-primary tips-cta' data-on='close'>Got it — let&#39;s talk</button></div></section></div>")
+}
+
+/// The page for state `m`.
+pub fn render(m: Model) -> str {
+    let h = ""
+    h.push("<div class='app'><a class='skip-link' href='#main-content'>Skip to content</a>")
+    header_view(m, mut h)
+    h.push("<main class='app-main' id='main-content'>")
+    if m.tab == "browse" {
+        browse_view(m, mut h)
+    } else if m.tab == "saved" {
+        saved_view(m, mut h)
+    } else {
+        home_view(m, mut h)
+    }
+    h.push("</main>")
+    bottom_nav(m, mut h)
+    if m.session is .Some(s) { draw_modal(m, s, mut h) }
+    if m.tips { tips_sheet(mut h) }
+    if m.toast is .Some(t) {
+        h.push("<div class='toast' role='status' aria-live='polite' data-key='toast-${t.id}' data-toast='${t.id}'><span class='toast-icon' aria-hidden='true'>${icon("check", 15, "2.8")}</span>${esc(t.text)}</div>")
+    }
+    h.push("</div>")
+    h
+}

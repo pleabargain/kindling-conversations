@@ -1,0 +1,83 @@
+/// Themes and moods, and lookups between their ids, their positions and card numbers.
+namespace kindling
+
+pub struct Mood {
+    pub id: str
+    pub label: str
+    pub about: str
+    pub icon: str
+}
+
+pub struct Theme {
+    pub id: str
+    pub label: str
+    pub blurb: str
+    pub icon: str
+    pub accent: str
+    pub soft: str
+    pub ink: str
+}
+
+pub const PER_THEME: u64 = 30
+
+pub const MOODS: [Mood; 6] = [
+    Mood { id: "light", label: "Playful", about: "Quick, funny, low stakes.", icon: "laugh" },
+    Mood { id: "story", label: "Story", about: "Personal tales and vivid memories.", icon: "book" },
+    Mood { id: "debate", label: "Debate", about: "Pick a side and make your case.", icon: "scale" },
+    Mood { id: "reflect", label: "Reflect", about: "Honest check-ins and fresh insight.", icon: "brain" },
+    Mood { id: "imagine", label: "Imagine", about: "Hypotheticals and creative what-ifs.", icon: "rocket" },
+    Mood { id: "perspective", label: "Perspective", about: "See the familiar from a new angle.", icon: "eye" },
+]
+
+/// In deck order: cards `30 * t` to `30 * t + 29` belong to theme `t`.
+pub const THEMES: [Theme; 12] = [
+    Theme { id: "words", label: "Words & Wit", blurb: "Language, slang, persuasion, and the art of a good comeback.", icon: "message", accent: "#E56542", soft: "#F8D9CC", ink: "#9E331C" },
+    Theme { id: "money", label: "Money & Worth", blurb: "Value, ambition, risk, and what we call success.", icon: "coins", accent: "#D5A033", soft: "#F5E5BB", ink: "#76520A" },
+    Theme { id: "belief", label: "Belief & Meaning", blurb: "Rituals, ethics, faith, and the things we treat as sacred.", icon: "flame", accent: "#8266C4", soft: "#E5DCF6", ink: "#503891" },
+    Theme { id: "history", label: "Then & Now", blurb: "Memory, change, generations, and the stories we inherit.", icon: "hourglass", accent: "#AB6C4A", soft: "#EFDCCF", ink: "#6E3D24" },
+    Theme { id: "power", label: "Power & Society", blurb: "Leadership, rules, citizenship, and how systems shape us.", icon: "landmark", accent: "#4371A8", soft: "#D8E4F2", ink: "#234A78" },
+    Theme { id: "place", label: "Place & Belonging", blurb: "Home, travel, borders, and the feeling of fitting in.", icon: "compass", accent: "#3E9A90", soft: "#D3EBE6", ink: "#1D625B" },
+    Theme { id: "identity", label: "Identity & Growth", blurb: "Labels, self-image, adulthood, and becoming more yourself.", icon: "fingerprint", accent: "#CC5E80", soft: "#F5D6E0", ink: "#8F2F50" },
+    Theme { id: "arts", label: "Arts & Taste", blurb: "Books, music, screens, stages, and the critics inside us.", icon: "palette", accent: "#B15DAE", soft: "#EED7EC", ink: "#763075" },
+    Theme { id: "connection", label: "Love & Connection", blurb: "Friendship, family, romance, and the ties that hold.", icon: "hearts", accent: "#DD5F68", soft: "#F8D8DA", ink: "#9B2F39" },
+    Theme { id: "science", label: "Science & Curiosity", blurb: "Discovery, technology, nature, and how the world works.", icon: "flask", accent: "#66A05B", soft: "#DDEBD5", ink: "#386A30" },
+    Theme { id: "work", label: "Work & Craft", blurb: "Careers, collaboration, good bosses, and pride in the making.", icon: "briefcase", accent: "#70808F", soft: "#E0E6EB", ink: "#41505E" },
+    Theme { id: "play", label: "Play & Possibility", blurb: "What-ifs, dares, absurd plans, and useful nonsense.", icon: "dice", accent: "#8B9C3D", soft: "#E8EDC8", ink: "#536018" },
+]
+
+/// The position of the mood called `id`; `None` for `all` and unknown names.
+pub fn mood_index(id: str) -> Option<u64> {
+    for i in 0..MOODS.len() {
+        if MOODS[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+/// The position of the theme called `id`; `None` for `all` and unknown names.
+pub fn theme_index(id: str) -> Option<u64> {
+    for i in 0..THEMES.len() {
+        if THEMES[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn theme_of(card: u64) -> u64 { card / PER_THEME }
+
+pub fn mood_of(card: u64) -> u64 { mood_index(DECK[card].tone) ?? 0 }
+
+/// `n` with at least two digits.
+pub fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The public id of a card, such as `words-07`. Saved lists in the browser use these ids.
+pub fn card_id(card: u64) -> str {
+    "${THEMES[theme_of(card)].id}-${two_digits(card % PER_THEME + 1)}"
+}
+
+/// The card with public id `id`.
+pub fn card_index(id: str) -> Option<u64> {
+    let dash = id.find("-") catch { NotFound { .. } => return .None }
+    let .Some(theme) = theme_index(id[0..dash]) else { return .None }
+    let n = std.num.parse_u64(id[dash + 1..]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    if n == 0 || n > PER_THEME { return .None }
+    .Some(theme * PER_THEME + n - 1)
+}

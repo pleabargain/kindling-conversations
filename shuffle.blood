@@ -1,0 +1,57 @@
+/// The daily pick, the random numbers and the draw order.
+namespace kindling
+
+/// Today's card number for a `YYYY-MM-DD` key: 32-bit FNV-1a, read as signed, then its magnitude.
+/// It matches the original TypeScript app, so both show the same card on the same day.
+@overflow(wrap)
+pub fn daily_index(day: str, total: u64) -> u64 {
+    let hash: u32 = 2166136261
+    for i in 0..day.len() {
+        hash = (hash ^ day.byte(i).to_u32()) * 16777619
+    }
+    let magnitude: u32 = if hash >= 0x8000_0000 { 0u32 - hash } else { hash }
+    magnitude.to_u64() % total
+}
+
+/// A SplitMix64 step: advances `seed` and returns the next random number.
+@overflow(wrap)
+pub fn next_random(mut seed: u64) -> u64 {
+    seed += 0x9E37_79B9_7F4A_7C15
+    let z = seed
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+/// Fisher-Yates.
+pub fn shuffle(mut cards: Vec<u64>, mut seed: u64) {
+    let i = cards.len()
+    while i > 1 {
+        i -= 1
+        let j = next_random(mut seed) % (i + 1)
+        let kept = cards[i]
+        cards[i] = cards[j]
+        cards[j] = kept
+    }
+}
+
+/// A draw order for `pool`: `start` first when given, then cards not in `seen`, then the rest, each
+/// group shuffled. `avoid` is left out unless it is the only card.
+pub fn build_queue(pool: Vec<u64>, start: Option<u64>, avoid: Option<u64>, seen: Vec<u64>, mut seed: u64) -> Vec<u64> {
+    let fresh: Vec<u64> = []
+    let rest: Vec<u64> = []
+    let queue: Vec<u64> = []
+    for card in pool {
+        if start == .Some(card) {
+            if queue.is_empty() { queue.push(card) }
+        } else if avoid != .Some(card) {
+            if seen.contains(card) { rest.push(card) } else { fresh.push(card) }
+        }
+    }
+    shuffle(mut fresh, mut seed)
+    shuffle(mut rest, mut seed)
+    for card in fresh { queue.push(card) }
+    for card in rest { queue.push(card) }
+    if queue.is_empty() && !pool.is_empty() { queue.push(pool[0]) }
+    queue
+}

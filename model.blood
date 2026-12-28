@@ -1,0 +1,331 @@
+/// The app's state and every change to it. The page keeps the state as JSON between calls and
+/// sends it back unread; nothing is stored inside the WebAssembly module.
+namespace kindling
+
+pub const PAGE_SIZE: u64 = 12
+pub const RECENT_LIMIT: u64 = 60
+
+@derive(std.Json)
+pub struct Session {
+    pub queue: Vec<u64>
+    pub at: u64
+    pub pool: Vec<u64>
+    pub label: str
+}
+
+@derive(std.Json)
+pub struct Toast {
+    pub id: u64
+    pub text: str
+}
+
+/// `tab` is `home`, `browse` or `saved`. Cards, themes and moods are positions in their tables;
+/// `None` for a theme or mood means all of them.
+@derive(std.Json)
+pub struct Model {
+    pub tab: str
+    pub day: str
+    pub vibe: Option<u64>
+    pub theme: Option<u64>
+    pub mood: Option<u64>
+    pub query: str
+    pub limit: u64
+    pub saved: Vec<u64>
+    pub recent: Vec<u64>
+    pub session: Option<Session>
+    pub nudge: bool
+    pub tips: bool
+    pub toast: Option<Toast>
+    pub toasts: u64
+}
+
+/// What the page must do besides showing the new HTML.
+pub struct Effects {
+    pub share: str
+    pub scroll: str
+    pub handled: bool
+}
+
+pub fn no_effects() -> Effects { Effects { share: "", scroll: "", handled: false } }
+
+/// Card positions for public ids, dropping unknown ids and repeats.
+pub fn cards_from_ids(ids: Vec<str>) -> Vec<u64> {
+    let cards: Vec<u64> = []
+    for id in ids {
+        if card_index(id) is .Some(card) {
+            if !cards.contains(card) { cards.push(card) }
+        }
+    }
+    cards
+}
+
+pub fn ids_of(cards: Vec<u64>) -> Vec<str> { [card_id(card) for card in cards] }
+
+pub fn new_model(day: str, saved: Vec<str>, recent: Vec<str>) -> Model {
+    Model {
+        tab: "home",
+        day: day.clone(),
+        vibe: .None,
+        theme: .None,
+        mood: .None,
+        query: "",
+        limit: PAGE_SIZE,
+        saved: cards_from_ids(saved),
+        recent: cards_from_ids(recent),
+        session: .None,
+        nudge: false,
+        tips: false,
+        toast: .None,
+        toasts: 0,
+    }
+}
+
+pub fn all_cards() -> Vec<u64> { [i for i in 0..DECK.len()] }
+
+pub fn cards_in_mood(mood: Option<u64>) -> Vec<u64> {
+    let .Some(m) = mood else { return all_cards() }
+    [i for i in 0..DECK.len() if mood_of(i) == m]
+}
+
+/// Saved cards, newest first.
+pub fn saved_cards(m: Model) -> Vec<u64> {
+    let n = m.saved.len()
+    [m.saved[n - 1 - i] for i in 0..n]
+}
+
+/// The card on show, if a session is open.
+pub fn current_card(m: Model) -> Option<u64> {
+    if m.session is .Some(s) { return .Some(s.queue[s.at]) }
+    .None
+}
+
+/// The words of a search, in lower case.
+priv fn terms_of(query: str) -> Vec<str> {
+    let spaced = std.text.lower(query).replace("\t", " ")
+    [word.clone() for word in spaced.split(" ") if !word.is_empty()]
+}
+
+/// Cards that match the theme, the mood and every word of the query. Words match anywhere in the
+/// question, the nudge, the theme's name or the mood's name.
+pub fn filtered_cards(theme: Option<u64>, mood: Option<u64>, query: str) -> Vec<u64> {
+    let terms = terms_of(query)
+    let found: Vec<u64> = []
+    for i in 0..DECK.len() {
+        if theme is .Some(t) {
+            if theme_of(i) != t { continue }
+        }
+        if mood is .Some(d) {
+            if mood_of(i) != d { continue }
+        }
+        if !terms.is_empty() {
+            let hay = std.text.lower("${DECK[i].text} ${DECK[i].nudge} ${THEMES[theme_of(i)].label} ${MOODS[mood_of(i)].label}")
+            let all = true
+            for term in terms {
+                if !hay.contains(term) { all = false }
+            }
+            if !all { continue }
+        }
+        found.push(i)
+    }
+    found
+}
+
+pub fn has_filters(m: Model) -> bool { m.theme.is_some() || m.mood.is_some() || !m.query.trim().is_empty() }
+
+/// The name of the pile that the Explore view shows.
+pub fn source_label(m: Model) -> str {
+    if m.theme is .Some(t) { return THEMES[t].label.clone() }
+    if m.mood is .Some(d) { return "${MOODS[d].label} cards" }
+    if !m.query.trim().is_empty() { return "Your search results" }
+    "All prompts"
+}
+
+pub fn share_text(card: u64) -> str {
+    let q = DECK[card].text.clone()
+    let theme = THEMES[theme_of(card)].label.clone()
+    let mood = MOODS[mood_of(card)].label.clone()
+    "\"$q\"\n\nA question from Kindling - $theme / $mood\nSkip the small talk. Start something better."
+}
+
+priv fn show_toast(mut m: Model, text: str) {
+    m.toasts += 1
+    m.toast = .Some(Toast { id: m.toasts, text: text.clone() })
+}
+
+priv fn clear_filters(mut m: Model) {
+    m.query = ""
+    m.mood = .None
+    m.theme = .None
+    m.limit = PAGE_SIZE
+}
+
+/// Switches tab. Explore starts with fresh filters whenever it is entered from another tab.
+priv fn go_to(mut m: Model, tab: str) {
+    if tab != "home" && tab != "browse" && tab != "saved" { return }
+    if m.tab != tab { clear_filters(mut m) }
+    if tab == "browse" {
+        m.theme = .None
+        m.limit = PAGE_SIZE
+    }
+    m.tab = tab.clone()
+}
+
+priv fn open_session(mut m: Model, pool: Vec<u64>, label: str, start: Option<u64>, mut seed: u64) {
+    if pool.is_empty() { return }
+    let queue = build_queue(pool, start, .None, m.recent, mut seed)
+    m.session = .Some(Session { queue, at: 0, pool: pool.clone(), label: label.clone() })
+    m.nudge = false
+}
+
+/// Deals the open pile again, without the card on show.
+priv fn deal_again(mut m: Model, mut seed: u64) {
+    let .Some(card) = current_card(m) else { return }
+    let old = std.mem.replace(mut m.session, .None)
+    let .Some(s) = old else { return }
+    let queue = build_queue(s.pool, .None, .Some(card), m.recent, mut seed)
+    m.session = .Some(Session { queue, at: 0, pool: s.pool.clone(), label: s.label.clone() })
+}
+
+/// Moves to the next or previous card. Past the last card the pile is dealt again; before the
+/// first it wraps to the last.
+priv fn turn(mut m: Model, forward: bool, mut seed: u64) {
+    let old = std.mem.replace(mut m.session, .None)
+    let .Some(s) = move old else { return }
+    let n = s.queue.len()
+    let again = forward && s.at + 1 >= n
+    if !forward {
+        s.at = (s.at + n - 1) % n
+    } else if !again {
+        s.at += 1
+    }
+    m.session = .Some(move s)
+    if again { deal_again(mut m, mut seed) }
+}
+
+priv fn toggle_save(mut m: Model, card: u64) {
+    if m.saved.contains(card) {
+        m.saved = [c for c in m.saved if c != card]
+        show_toast(mut m, "Removed from saved")
+    } else {
+        m.saved.push(card)
+        show_toast(mut m, "Saved for later")
+    }
+}
+
+/// Puts the card on show at the front of the recent list.
+priv fn remember(mut m: Model) {
+    let .Some(card) = current_card(m) else { return }
+    if m.recent.len() > 0 && m.recent[0] == card { return }
+    let recent: Vec<u64> = [card]
+    for c in m.recent {
+        if c != card && recent.len() < RECENT_LIMIT { recent.push(c) }
+    }
+    m.recent = recent
+}
+
+/// Whether a swipe (`dx,dy` in pixels) turns the card: `Some(true)` forward, `Some(false)` back.
+pub fn swipe_of(arg: str) -> Option<bool> {
+    let parts = arg.split(",")
+    if parts.len() != 2 { return .None }
+    let dx = std.num.parse_f64(parts[0]) catch { std.Malformed { .. } => return .None }
+    let dy = std.num.parse_f64(parts[1]) catch { std.Malformed { .. } => return .None }
+    if dx.abs() < 56.0 || dx.abs() < dy.abs() * 1.25 { return .None }
+    .Some(dx < 0.0)
+}
+
+/// Applies one message from the page: a `verb` with its argument. Unknown messages change nothing.
+pub fn update(mut m: Model, verb: str, arg: str, mut seed: u64) -> Effects {
+    let fx = no_effects()
+    let before = current_card(m)
+    if verb == "tab" {
+        go_to(mut m, arg)
+        fx.scroll = "smooth"
+    } else if verb == "open_theme" {
+        go_to(mut m, "browse")
+        m.theme = theme_index(arg)
+        fx.scroll = "auto"
+    } else if verb == "vibe" {
+        m.vibe = mood_index(arg)
+    } else if verb == "theme" {
+        m.theme = theme_index(arg)
+        m.limit = PAGE_SIZE
+    } else if verb == "mood" {
+        m.mood = mood_index(arg)
+        m.limit = PAGE_SIZE
+    } else if verb == "query" {
+        m.query = arg.clone()
+        m.limit = PAGE_SIZE
+    } else if verb == "clear" {
+        clear_filters(mut m)
+    } else if verb == "more" {
+        m.limit += PAGE_SIZE
+    } else if verb == "draw" {
+        let label = if m.vibe is .Some(v) { "${MOODS[v].label} cards" } else { "All prompts" }
+        let pool = cards_in_mood(m.vibe)
+        open_session(mut m, pool, label, .None, mut seed)
+    } else if verb == "daily" {
+        let card = daily_index(m.day, DECK.len())
+        open_session(mut m, all_cards(), "Daily spark", .Some(card), mut seed)
+    } else if verb == "draw_saved" {
+        let pool = saved_cards(m)
+        if !pool.is_empty() {
+            let first = pool[0]
+            open_session(mut m, pool, "Saved prompts", .Some(first), mut seed)
+        }
+    } else if verb == "card" {
+        if card_index(arg) is .Some(card) {
+            let on_saved = m.tab == "saved"
+            let pool = if on_saved { saved_cards(m) } else { filtered_cards(m.theme, m.mood, m.query) }
+            let label = if on_saved { "Saved prompts" } else { source_label(m) }
+            if pool.contains(card) { open_session(mut m, pool, label, .Some(card), mut seed) }
+        }
+    } else if verb == "save" {
+        if card_index(arg) is .Some(card) { toggle_save(mut m, card) }
+    } else if verb == "next" {
+        turn(mut m, true, mut seed)
+    } else if verb == "prev" {
+        turn(mut m, false, mut seed)
+    } else if verb == "swipe" {
+        if swipe_of(arg) is .Some(forward) { turn(mut m, forward, mut seed) }
+    } else if verb == "shuffle" {
+        let size: u64 = 0
+        if m.session is .Some(s) { size = s.pool.len() }
+        deal_again(mut m, mut seed)
+        if size == 1 { show_toast(mut m, "Only one card in this pile") }
+    } else if verb == "nudge" {
+        m.nudge = true
+    } else if verb == "tips" {
+        m.tips = true
+    } else if verb == "close" {
+        if m.tips { m.tips = false } else { m.session = .None }
+    } else if verb == "key" {
+        if m.tips {
+            if arg == "Escape" {
+                m.tips = false
+                fx.handled = true
+            }
+        } else if m.session.is_some() {
+            fx.handled = true
+            if arg == "Escape" {
+                m.session = .None
+            } else if arg == "ArrowRight" {
+                turn(mut m, true, mut seed)
+            } else if arg == "ArrowLeft" {
+                turn(mut m, false, mut seed)
+            } else {
+                fx.handled = false
+            }
+        }
+    } else if verb == "share" {
+        if current_card(m) is .Some(card) { fx.share = share_text(card) }
+    } else if verb == "shared" {
+        show_toast(mut m, if arg == "copied" { "Prompt copied to clipboard" } else { "Could not copy. Select the text to share." })
+    } else if verb == "toast_done" {
+        let done = false
+        if m.toast is .Some(t) { done = "${t.id}" == arg }
+        if done { m.toast = .None }
+    }
+    if current_card(m) != before { m.nudge = false }
+    remember(mut m)
+    fx
+}
