@@ -1,8 +1,8 @@
 # Kindling, in Blood
 
-## ▶ [Open the live app](https://pleabargain.github.io/kindling-blood-lang/)
+## ▶ [Open the live app](https://pleabargain.github.io/kindling-conversations/)
 
-**https://pleabargain.github.io/kindling-blood-lang/**
+**https://pleabargain.github.io/kindling-conversations/**
 
 Written in the **[Blood programming language](https://github.com/anomalyco/blood)** and compiled to WebAssembly. [MIT licence](LICENSE).
 

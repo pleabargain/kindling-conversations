@@ -258,7 +258,7 @@ test "a link to saved cards holds the newest forty and says so" {
 
 test "share targets carry the encoded text and link" {
     let s = share_card(0)
-    let link = "https%3A%2F%2Fpleabargain.github.io%2Fkindling-blood-lang%2F%23card%3Dwords-01"
+    let link = "https%3A%2F%2Fpleabargain.github.io%2Fkindling-conversations%2F%23card%3Dwords-01"
     let targets = targets_of(s)
     assert targets.len() == 7
     for t in targets {

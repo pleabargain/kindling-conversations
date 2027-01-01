@@ -36,7 +36,7 @@ assert.equal(model.session, null);
 has(send('open_link', 'card=words-01'), 'Shared card');
 has(send('share_card', 'words-01'), 'https://wa.me/?text=');
 assert.ok(send('share_copy').copy.endsWith('#card=words-01'));
-assert.equal(send('share_native').share.url, 'https://pleabargain.github.io/kindling-blood-lang/#card=words-01');
+assert.equal(send('share_native').share.url, 'https://pleabargain.github.io/kindling-conversations/#card=words-01');
 send('shared', 'copied');
 assert.equal(model.share, null);
 assert.equal(send('open_link', 'main-content').handled, false);

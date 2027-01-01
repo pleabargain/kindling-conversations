@@ -3,10 +3,10 @@
 namespace kindling
 
 /// Where the app is public. Links always point here, even when shared from a local copy.
-pub const SITE: str = "https://pleabargain.github.io/kindling-blood-lang/"
+pub const SITE: str = "https://pleabargain.github.io/kindling-conversations/"
 
 /// The source code.
-pub const REPO: str = "https://github.com/pleabargain/kindling-blood-lang"
+pub const REPO: str = "https://github.com/pleabargain/kindling-conversations"
 
 /// The most cards one link to a saved pile can hold, so that chat apps do not cut it.
 pub const SET_LIMIT: u64 = 40
