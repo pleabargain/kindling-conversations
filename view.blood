@@ -55,6 +55,9 @@ priv fn header_view(m: Model, mut h: str) {
         h.push("</button>")
     }
     h.push("</nav><div class='header-right'><span class='header-stat'><span class='header-stat-dot' aria-hidden='true'></span>${DECK.len()} questions</span>")
+    h.push("<button type='button' class='icon-btn header-tool' data-on='fonts' aria-haspopup='dialog' aria-label='Text size and font' title='Text size and font'>${icon("type", 21, "2.1")}</button>")
+    h.push("<button type='button' class='icon-btn header-tool' data-on='share_page' aria-haspopup='dialog' aria-label='Share this page' title='Share this page'>${icon("share", 18, "2.1")}</button>")
+    h.push("<a class='icon-btn header-tool' href='$REPO' target='_blank' rel='noopener' aria-label='Source code on GitHub' title='Source code on GitHub'>${icon("github", 19, "2.1")}</a>")
     h.push("<button type='button' class='header-draw' data-on='draw'>${icon("shuffle", 16, "2")}Draw a card</button></div></div></header>")
 }
 
@@ -73,7 +76,8 @@ priv fn daily_view(m: Model, mut h: str) {
     h.push("<span class='meta-pill'>${icon(THEMES[t].icon, 13, "2.2")}${esc(THEMES[t].label)}</span><span class='meta-pill'>${icon(MOODS[d].icon, 13, "2.2")}${MOODS[d].label}</span></div>")
     h.push("<div class='daily-actions'><button type='button' class='daily-open' data-on='daily'><span>Talk about this</span><span class='daily-open-icon' aria-hidden='true'>${icon("arrow_right", 18, "2.3")}</span></button>")
     let label = if saved { "Remove today’s spark from saved" } else { "Save today’s spark" }
-    h.push("<button type='button' class='icon-btn daily-save ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$label' data-on='save:${card_id(card)}'>${bookmark(19, "2.1", saved)}</button></div></article>")
+    h.push("<button type='button' class='icon-btn daily-save ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$label' data-on='save:${card_id(card)}'>${bookmark(19, "2.1", saved)}</button>")
+    h.push("<button type='button' class='icon-btn daily-save' aria-haspopup='dialog' aria-label='Share today’s spark' data-on='share_card:${card_id(card)}'>${icon("share", 18, "2.1")}</button></div></article>")
 }
 
 priv fn home_view(m: Model, mut h: str) {
@@ -117,7 +121,7 @@ priv fn home_view(m: Model, mut h: str) {
         h.push("<span class='theme-icon' aria-hidden='true'>${icon(THEMES[t].icon, 21, "2.1")}</span><span class='theme-name'>$label</span><span class='theme-blurb'>${esc(THEMES[t].blurb)}</span>")
         h.push("<span class='theme-foot'><span>$PER_THEME prompts</span>${icon("arrow_up_right", 16, "2.3")}</span></button>")
     }
-    h.push("</div></section><p class='home-footnote'>No scores. No timer. No pressure. <span aria-hidden='true'>·</span> Just better talk.</p><p class='home-footnote home-credit'>Written in <a href='https://github.com/anomalyco/blood'>Blood</a> and WebAssembly <span aria-hidden='true'>·</span> <a href='https://github.com/pleabargain/kindling-blood-lang'>Source code</a> (MIT)</p></div>")
+    h.push("</div></section><p class='home-footnote'>No scores. No timer. No pressure. <span aria-hidden='true'>·</span> Just better talk.</p><p class='home-footnote home-credit'>Written in <a href='https://github.com/anomalyco/blood'>Blood</a> and WebAssembly <span aria-hidden='true'>·</span> <a href='$REPO'>Source code</a> (MIT)</p></div>")
 }
 
 priv fn prompt_card(card: u64, saved: bool, mut h: str) {
@@ -129,7 +133,8 @@ priv fn prompt_card(card: u64, saved: bool, mut h: str) {
     h.push("<span class='prompt-card-meta'>${icon(THEMES[t].icon, 13, "2.3")}${esc(THEMES[t].label)}<span class='meta-sep' aria-hidden='true'>·</span>${icon(MOODS[d].icon, 13, "2.3")}${MOODS[d].label}</span>")
     h.push("<span class='prompt-card-text'>$text</span><span class='prompt-card-foot'>Open card${icon("arrow_up_right", 16, "2.3")}</span></button>")
     let label = if saved { "Remove from saved" } else { "Save prompt" }
-    h.push("<button type='button' class='icon-btn prompt-card-save ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$label: $text' data-on='save:$id'>${bookmark(18, "2.1", saved)}</button></article>")
+    h.push("<button type='button' class='icon-btn prompt-card-save ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$label: $text' data-on='save:$id'>${bookmark(18, "2.1", saved)}</button>")
+    h.push("<button type='button' class='icon-btn prompt-card-share' aria-haspopup='dialog' aria-label='Share prompt: $text' data-on='share_card:$id'>${icon("share", 17, "2.1")}</button></article>")
 }
 
 priv fn browse_view(m: Model, mut h: str) {
@@ -230,7 +235,8 @@ priv fn draw_modal(m: Model, s: Session, mut h: str) {
     h.push("<div class='draw-overlay' data-key='draw' data-backdrop='close' style='$style'><section class='draw-shell' role='dialog' aria-modal='true' aria-labelledby='draw-prompt'><div class='draw-topbar'>")
     h.push("<button type='button' class='round-btn draw-close' data-on='close' data-autofocus aria-label='Close card'>${icon("close", 21, "2.4")}</button>")
     h.push("<div class='draw-progress' aria-live='polite'><span class='draw-progress-label'>${esc(s.label)}</span><span class='draw-progress-count'>${two_digits(s.at + 1)} <i>/</i> ${two_digits(s.queue.len())}</span></div>")
-    h.push("<button type='button' class='round-btn' data-on='prev' aria-label='Previous card' title='Previous card'>${icon("arrow_left", 20, "2.3")}</button></div>")
+    h.push("<div class='draw-tools'><button type='button' class='round-btn' data-on='fonts' aria-haspopup='dialog' aria-label='Text size and font' title='Text size and font'>${icon("type", 21, "2.2")}</button>")
+    h.push("<button type='button' class='round-btn' data-on='prev' aria-label='Previous card' title='Previous card'>${icon("arrow_left", 20, "2.3")}</button></div></div>")
 
     h.push("<div class='draw-stage' data-swipe><article class='draw-card' data-key='$id' style='$style'><div class='draw-card-top'>")
     h.push("<span class='draw-category'><span class='draw-category-icon' aria-hidden='true'>${icon(THEMES[t].icon, 17, "2.2")}</span>${esc(THEMES[t].label)}</span>")
@@ -245,14 +251,14 @@ priv fn draw_modal(m: Model, s: Session, mut h: str) {
 
     let (save_label, save_title, save_text) = if saved { ("Remove from saved", "Remove from saved", "Saved") } else { ("Save this card", "Save card", "Save") }
     h.push("<div class='draw-actions'><button type='button' class='draw-action ${only(saved, "is-saved")}' aria-pressed='$saved' aria-label='$save_label' title='$save_title' data-on='save:$id'>${bookmark(19, "2.2", saved)}<span>$save_text</span></button>")
-    h.push("<button type='button' class='draw-action' aria-label='Share this question' title='Share or copy' data-on='share'>${icon("share", 19, "2.2")}<span>Share</span></button>")
+    h.push("<button type='button' class='draw-action' aria-label='Share this question' title='Share or copy' aria-haspopup='dialog' data-on='share_card:$id'>${icon("share", 19, "2.2")}<span>Share</span></button>")
     h.push("<button type='button' class='draw-action' aria-label='Shuffle the deck' title='Shuffle' data-on='shuffle'>${icon("shuffle", 19, "2.2")}<span>Shuffle</span></button>")
     h.push("<button type='button' class='draw-next' data-on='next'><span>Next card</span><span class='draw-next-icon' aria-hidden='true'>${icon("arrow_right", 21, "2.4")}</span></button></div></section></div>")
 }
 
 priv fn tips_sheet(mut h: str) {
     h.push("<div class='sheet-overlay' data-key='tips' data-backdrop='close'><section class='tips-sheet' role='dialog' aria-modal='true' aria-labelledby='tips-title'>")
-    h.push("<div class='tips-head'><span class='tips-mark' aria-hidden='true'>${icon("flame", 21, "2.3")}</span><button type='button' class='round-btn' data-on='close' data-autofocus aria-label='Close tips'>${icon("close", 20, "2.4")}</button></div>")
+    h.push("<div class='tips-head'><span class='tips-mark' aria-hidden='true'>${icon("flame", 21, "2.3")}</span><div class='draw-tools'><button type='button' class='round-btn' data-on='share_page' aria-haspopup='dialog' aria-label='Share these tips'>${icon("share", 18, "2.2")}</button><button type='button' class='round-btn' data-on='close' data-autofocus aria-label='Close tips'>${icon("close", 20, "2.4")}</button></div></div>")
     h.push(eyebrow("How to play"))
     h.push("<h2 id='tips-title'>A little less awkward.</h2><p class='tips-intro'>Kindling takes about ten seconds to learn. The conversation is the main event.</p><ol class='tips-list'>")
     let n: u64 = 0
@@ -265,13 +271,50 @@ priv fn tips_sheet(mut h: str) {
         n += 1
         h.push("<li><span class='tip-number' aria-hidden='true'>$n</span><div><h3>$title</h3><p>$body</p></div></li>")
     }
-    h.push("</ol><div class='tips-foot'><p>No timer. No score. No wrong answers.</p><button type='button' class='btn-primary tips-cta' data-on='close'>Got it — let&#39;s talk</button></div></section></div>")
+    h.push("</ol><div class='tips-foot'><p>No timer. No score. No wrong answers.</p><button type='button' class='btn-primary tips-cta' data-on='close'>Got it — let&#39;s talk</button></div>")
+    h.push("<p class='sheet-source'>Free and open source: <a href='$REPO' target='_blank' rel='noopener'>${REPO.replace("https://", "")}</a></p></section></div>")
+}
+
+/// Opens a sheet: its mark, its close button and its heading.
+priv fn sheet_start(key: str, icon_name: str, heading: str, mut h: str) {
+    h.push("<div class='sheet-overlay sheet-top' data-key='$key' data-backdrop='close'><section class='tips-sheet small-sheet' role='dialog' aria-modal='true' aria-labelledby='$key-title'>")
+    h.push("<div class='tips-head'><h2 id='$key-title'><span class='sheet-mark' aria-hidden='true'>${icon(icon_name, 20, "2.2")}</span>$heading</h2>")
+    h.push("<button type='button' class='round-btn' data-on='close' data-autofocus aria-label='Close'>${icon("close", 20, "2.4")}</button></div>")
+}
+
+priv fn font_sheet(m: Model, mut h: str) {
+    sheet_start("fonts", "type", "Text", mut h)
+    h.push("<div class='font-sample' aria-hidden='true'><p class='font-sample-prompt'>What made you smile today?</p><p>Cards and pages will look like this.</p></div>")
+    h.push("<h3 class='mini-heading' id='size-title'>Size</h3><div class='font-row' role='group' aria-labelledby='size-title'>")
+    for size in SIZES {
+        h.push("<button type='button' class='filter-chip' aria-pressed='${m.size == size}' data-on='size:$size'>$size%</button>")
+    }
+    h.push("</div><h3 class='mini-heading' id='face-title'>Font</h3><div class='font-row' role='group' aria-labelledby='face-title'>")
+    for (id, label) in FACES {
+        h.push("<button type='button' class='filter-chip face-$id' aria-pressed='${m.face == id}' data-on='face:$id'>$label</button>")
+    }
+    h.push("</div><div class='sheet-actions'><button type='button' class='btn-secondary' data-on='font_reset'>${icon("reset", 16, "2.3")}Reset</button>")
+    h.push("<button type='button' class='btn-primary' data-on='close'>Done</button></div></section></div>")
+}
+
+priv fn share_sheet(s: Share, mut h: str) {
+    sheet_start("share", "share", s.heading, mut h)
+    h.push("<div class='share-preview'><p>${esc(s.text)}</p><p class='share-url'>${esc(s.url)}</p></div>")
+    if !s.note.is_empty() { h.push("<p class='share-note'>${esc(s.note)}</p>") }
+    h.push("<div class='share-grid'>")
+    for t in targets_of(s) {
+        // Mail and SMS links open an app, not a tab.
+        let tab = if t.href.starts_with("https:") { "target='_blank'" } else { "" }
+        h.push("<a class='share-target' data-target='${t.id}' href='${esc(t.href)}' $tab rel='noopener noreferrer'>${icon(t.icon, 21, "2")}<span>${t.label}</span></a>")
+    }
+    h.push("<button type='button' class='share-target' data-on='share_copy'>${icon("link", 21, "2")}<span>Copy</span></button>")
+    h.push("<button type='button' class='share-target share-native' data-on='share_native'>${icon("more", 21, "2")}<span>More apps</span></button></div></section></div>")
 }
 
 /// The page for state `m`.
 pub fn render(m: Model) -> str {
     let h = ""
-    h.push("<div class='app'><a class='skip-link' href='#main-content'>Skip to content</a>")
+    h.push("<div class='app' data-size='${m.size}' data-face='${m.face}'><a class='skip-link' href='#main-content'>Skip to content</a>")
     header_view(m, mut h)
     h.push("<main class='app-main' id='main-content'>")
     if m.tab == "browse" {
@@ -285,6 +328,8 @@ pub fn render(m: Model) -> str {
     bottom_nav(m, mut h)
     if m.session is .Some(s) { draw_modal(m, s, mut h) }
     if m.tips { tips_sheet(mut h) }
+    if m.fonts { font_sheet(m, mut h) }
+    if m.share is .Some(s) { share_sheet(s, mut h) }
     if m.toast is .Some(t) {
         h.push("<div class='toast' role='status' aria-live='polite' data-key='toast-${t.id}' data-toast='${t.id}'><span class='toast-icon' aria-hidden='true'>${icon("check", 15, "2.8")}</span>${esc(t.text)}</div>")
     }

@@ -35,18 +35,23 @@ pub struct Model {
     pub session: Option<Session>
     pub nudge: bool
     pub tips: bool
+    pub fonts: bool
+    pub size: str
+    pub face: str
+    pub share: Option<Share>
     pub toast: Option<Toast>
     pub toasts: u64
 }
 
 /// What the page must do besides showing the new HTML.
 pub struct Effects {
-    pub share: str
+    pub copy: str
+    pub native_share: bool
     pub scroll: str
     pub handled: bool
 }
 
-pub fn no_effects() -> Effects { Effects { share: "", scroll: "", handled: false } }
+pub fn no_effects() -> Effects { Effects { copy: "", native_share: false, scroll: "", handled: false } }
 
 /// Card positions for public ids, dropping unknown ids and repeats.
 pub fn cards_from_ids(ids: Vec<str>) -> Vec<u64> {
@@ -75,6 +80,10 @@ pub fn new_model(day: str, saved: Vec<str>, recent: Vec<str>) -> Model {
         session: .None,
         nudge: false,
         tips: false,
+        fonts: false,
+        size: DEFAULT_SIZE.clone(),
+        face: DEFAULT_FACE.clone(),
+        share: .None,
         toast: .None,
         toasts: 0,
     }
@@ -138,13 +147,6 @@ pub fn source_label(m: Model) -> str {
     if m.mood is .Some(d) { return "${MOODS[d].label} cards" }
     if !m.query.trim().is_empty() { return "Your search results" }
     "All prompts"
-}
-
-pub fn share_text(card: u64) -> str {
-    let q = DECK[card].text.clone()
-    let theme = THEMES[theme_of(card)].label.clone()
-    let mood = MOODS[mood_of(card)].label.clone()
-    "\"$q\"\n\nA question from Kindling - $theme / $mood\nSkip the small talk. Start something better."
 }
 
 priv fn show_toast(mut m: Model, text: str) {
@@ -233,6 +235,43 @@ pub fn swipe_of(arg: str) -> Option<bool> {
     .Some(dx < 0.0)
 }
 
+/// Opens what a link points to, in place of anything open now. A shared pile is only dealt: it
+/// does not change the saved cards. Returns false, changing nothing, for an unknown link.
+priv fn open_link(mut m: Model, hash: str, mut seed: u64) -> bool {
+    let .Some(place) = read_link(hash) else { return false }
+    m.share = .None
+    m.fonts = false
+    m.tips = false
+    m.session = .None
+    match place {
+        .Home => go_to(mut m, "home")
+        .Tips => m.tips = true
+        .Card(card) => open_session(mut m, all_cards(), "Shared card", .Some(card), mut seed)
+        .Pile(cards) => open_session(mut m, cards, "Shared prompts", .Some(cards[0]), mut seed)
+        .Explore { theme, mood, query } => {
+            go_to(mut m, "browse")
+            clear_filters(mut m)
+            m.theme = theme
+            m.mood = mood
+            m.query = query.clone()
+        }
+    }
+    true
+}
+
+/// Closes the sheet or card on top.
+priv fn close_top(mut m: Model) {
+    if m.share.is_some() {
+        m.share = .None
+    } else if m.fonts {
+        m.fonts = false
+    } else if m.tips {
+        m.tips = false
+    } else {
+        m.session = .None
+    }
+}
+
 /// Applies one message from the page: a `verb` with its argument. Unknown messages change nothing.
 pub fn update(mut m: Model, verb: str, arg: str, mut seed: u64) -> Effects {
     let fx = no_effects()
@@ -297,11 +336,11 @@ pub fn update(mut m: Model, verb: str, arg: str, mut seed: u64) -> Effects {
     } else if verb == "tips" {
         m.tips = true
     } else if verb == "close" {
-        if m.tips { m.tips = false } else { m.session = .None }
+        close_top(mut m)
     } else if verb == "key" {
-        if m.tips {
+        if m.share.is_some() || m.fonts || m.tips {
             if arg == "Escape" {
-                m.tips = false
+                close_top(mut m)
                 fx.handled = true
             }
         } else if m.session.is_some() {
@@ -316,10 +355,33 @@ pub fn update(mut m: Model, verb: str, arg: str, mut seed: u64) -> Effects {
                 fx.handled = false
             }
         }
-    } else if verb == "share" {
-        if current_card(m) is .Some(card) { fx.share = share_text(card) }
+    } else if verb == "fonts" {
+        m.fonts = true
+    } else if verb == "size" {
+        if is_size(arg) { m.size = arg.clone() }
+    } else if verb == "face" {
+        if is_face(arg) { m.face = arg.clone() }
+    } else if verb == "font_reset" {
+        m.size = DEFAULT_SIZE.clone()
+        m.face = DEFAULT_FACE.clone()
+    } else if verb == "open_link" {
+        fx.handled = open_link(mut m, arg, mut seed)
+        if fx.handled { fx.scroll = "auto" }
+    } else if verb == "share_card" {
+        if card_index(arg) is .Some(card) { m.share = .Some(share_card(card)) }
+    } else if verb == "share_page" {
+        m.share = .Some(share_page(m))
+    } else if verb == "share_copy" {
+        if m.share is .Some(s) { fx.copy = message_of(s) }
+    } else if verb == "share_native" {
+        fx.native_share = m.share.is_some()
     } else if verb == "shared" {
-        show_toast(mut m, if arg == "copied" { "Prompt copied to clipboard" } else { "Could not copy. Select the text to share." })
+        if arg == "copied" {
+            m.share = .None
+            show_toast(mut m, "Copied. Paste it anywhere.")
+        } else {
+            show_toast(mut m, "Could not copy. Select the text to share.")
+        }
     } else if verb == "toast_done" {
         let done = false
         if m.toast is .Some(t) { done = "${t.id}" == arg }

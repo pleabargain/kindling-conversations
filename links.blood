@@ -1,0 +1,168 @@
+/// Links that open a page or a card, and the places a link can be sent to. The part after `#`
+/// never reaches the server, so links also work offline and on any static host.
+namespace kindling
+
+/// Where the app is public. Links always point here, even when shared from a local copy.
+pub const SITE: str = "https://pleabargain.github.io/kindling-blood-lang/"
+
+/// The source code.
+pub const REPO: str = "https://github.com/pleabargain/kindling-blood-lang"
+
+/// The most cards one link to a saved pile can hold, so that chat apps do not cut it.
+pub const SET_LIMIT: u64 = 40
+
+/// What the share sheet offers. `short` is the text for X; `note` warns about a cut list.
+@derive(std.Json)
+pub struct Share {
+    pub heading: str
+    pub title: str
+    pub text: str
+    pub short: str
+    pub url: str
+    pub note: str
+}
+
+/// An app or site that takes a shared link; `href` is ready to open.
+pub struct Target {
+    pub id: str
+    pub label: str
+    pub icon: str
+    pub href: str
+}
+
+/// What a link opens.
+pub enum Place {
+    Home
+    Tips
+    Card(u64)
+    Pile(Vec<u64>)
+    Explore { theme: Option<u64>, mood: Option<u64>, query: str }
+}
+
+/// `s` made safe inside a link.
+pub fn encoded(s: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, s)
+    out
+}
+
+pub fn card_link(card: u64) -> str { "$SITE#card=${card_id(card)}" }
+
+/// A link to the first `SET_LIMIT` of `cards`.
+pub fn pile_link(cards: Vec<u64>) -> str {
+    let kept = cards.slice(0, std.num.min(cards.len(), SET_LIMIT))
+    "$SITE#set=${std.text.join(ids_of(kept), ",")}"
+}
+
+/// A link to Explore with its filters.
+pub fn explore_link(theme: Option<u64>, mood: Option<u64>, query: str) -> str {
+    let parts: Vec<str> = []
+    if theme is .Some(t) { parts.push("theme=${THEMES[t].id}") }
+    if mood is .Some(d) { parts.push("mood=${MOODS[d].id}") }
+    if !query.trim().is_empty() { parts.push("q=${encoded(query.trim())}") }
+    if parts.is_empty() { return "$SITE#explore" }
+    "$SITE#explore?${std.text.join(parts, "&")}"
+}
+
+/// Reads the part of a link after `#`. `None` for anything this app did not write.
+pub fn read_link(hash: str) -> Option<Place> {
+    if hash == "home" { return .Some(.Home) }
+    if hash == "tips" { return .Some(.Tips) }
+    if hash.starts_with("card=") {
+        let .Some(card) = card_index(hash[5..]) else { return .None }
+        return .Some(.Card(card))
+    }
+    if hash.starts_with("set=") {
+        // Some apps encode the commas.
+        let ids = hash[4..].clone().replace("%2C", ",").replace("%2c", ",")
+        let cards = cards_from_ids(ids.split(","))
+        if cards.is_empty() { return .None }
+        return .Some(.Pile(move cards))
+    }
+    if hash != "explore" && !hash.starts_with("explore?") { return .None }
+    let theme: Option<u64> = .None
+    let mood: Option<u64> = .None
+    let query = ""
+    if hash.len() > 8 {
+        for part in hash[8..].clone().split("&") {
+            if part.starts_with("theme=") {
+                theme = theme_index(part[6..])
+            } else if part.starts_with("mood=") {
+                mood = mood_index(part[5..])
+            } else if part.starts_with("q=") {
+                let text = ""
+                let good = true
+                std.url.decode_component(part[2..], mut text) catch { std.Malformed { .. } => { good = false } }
+                if good { query = text }
+            }
+        }
+    }
+    .Some(.Explore { theme, mood, query: move query })
+}
+
+/// The words of a share with its link, for apps that take one text.
+pub fn message_of(s: Share) -> str { "${s.text}\n\n${s.url}" }
+
+/// Every named place to send `s`. These are plain links: nothing is sent until the person sends it.
+pub fn targets_of(s: Share) -> Vec<Target> {
+    let message = encoded(message_of(s))
+    let url = encoded(s.url)
+    // Email separates lines with CR LF.
+    let body = encoded(message_of(s).replace("\n", "\r\n"))
+    [
+        Target { id: "whatsapp", label: "WhatsApp", icon: "message", href: "https://wa.me/?text=$message" },
+        Target { id: "telegram", label: "Telegram", icon: "send", href: "https://t.me/share/url?url=$url&text=${encoded(s.text)}" },
+        Target { id: "email", label: "Email", icon: "mail", href: "mailto:?subject=${encoded(s.title)}&body=$body" },
+        Target { id: "sms", label: "SMS", icon: "phone", href: "sms:?&body=$message" },
+        Target { id: "facebook", label: "Facebook", icon: "facebook", href: "https://www.facebook.com/sharer/sharer.php?u=$url" },
+        Target { id: "x", label: "X", icon: "twitter", href: "https://twitter.com/intent/tweet?text=${encoded(s.short)}&url=$url" },
+        Target { id: "linkedin", label: "LinkedIn", icon: "linkedin", href: "https://www.linkedin.com/sharing/share-offsite/?url=$url" },
+    ]
+}
+
+pub fn share_text(card: u64) -> str {
+    let q = DECK[card].text.clone()
+    let theme = THEMES[theme_of(card)].label.clone()
+    let mood = MOODS[mood_of(card)].label.clone()
+    "\"$q\"\n\nA question from Kindling - $theme / $mood\nSkip the small talk. Start something better."
+}
+
+pub fn share_card(card: u64) -> Share {
+    Share {
+        heading: "Share this card",
+        title: "A question from Kindling",
+        text: share_text(card),
+        short: "\"${DECK[card].text}\"",
+        url: card_link(card),
+        note: "",
+    }
+}
+
+/// A share of a page; `words` are its title and its text.
+priv fn page_share(words: (str, str), url: str) -> Share {
+    let (title, text) = words
+    Share { heading: "Share this page", title: title.clone(), text: text.clone(), short: text.clone(), url: url.clone(), note: "" }
+}
+
+/// The page on show: the tips when they are open, otherwise the tab.
+pub fn share_page(m: Model) -> Share {
+    if m.tips {
+        return page_share(("How to play Kindling", "How to play Kindling: a pocket deck of questions for better conversations."), "$SITE#tips")
+    }
+    if m.tab == "browse" {
+        let what = if has_filters(m) { source_label(m) } else { "${DECK.len()} questions to explore" }
+        if m.theme.is_some() && m.mood is .Some(d) { what = "$what, ${MOODS[d].label}" }
+        if !m.query.trim().is_empty() { what = "questions about \"${m.query.trim()}\"" }
+        return page_share(("Kindling: $what", "From the Kindling conversation deck: $what."), explore_link(m.theme, m.mood, m.query))
+    }
+    let n = m.saved.len()
+    if m.tab == "saved" && n > 0 {
+        let kept = std.num.min(n, SET_LIMIT)
+        let note = if n > kept { "A link holds up to $SET_LIMIT cards, so this one has your $kept newest." } else { "" }
+        let count = if kept == 1 { "1 question" } else { "$kept questions" }
+        let share = page_share(("My saved Kindling questions", "$count I saved on Kindling for our next good talk."), pile_link(saved_cards(m)))
+        share.note = note
+        return share
+    }
+    page_share(("Kindling: skip the small talk", "Kindling: a pocket deck of ${DECK.len()} questions for better conversations. Skip the small talk."), "$SITE#home")
+}

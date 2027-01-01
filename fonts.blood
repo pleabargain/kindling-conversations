@@ -1,0 +1,29 @@
+/// The reader's choice of text size and typeface. The styles for each are in `docs/styles.css`.
+namespace kindling
+
+pub const DEFAULT_SIZE: str = "100"
+pub const DEFAULT_FACE: str = "original"
+
+/// Text sizes, in percent.
+pub const SIZES: [str; 5] = ["85", "100", "115", "130", "150"]
+
+/// Typefaces: the id and the name on the button.
+pub const FACES: [(str, str); 4] = [("original", "Original"), ("sans", "Clean sans"), ("serif", "Classic serif"), ("easy", "Easy-read")]
+
+pub fn is_size(size: str) -> bool {
+    for s in SIZES { if s == size { return true } }
+    false
+}
+
+pub fn is_face(face: str) -> bool {
+    for (id, _) in FACES { if id == face { return true } }
+    false
+}
+
+/// Reads a stored choice such as `115:easy`; each half that is not valid becomes the default.
+pub fn read_font(stored: str) -> (str, str) {
+    let parts = stored.split(":")
+    let size = if parts.len() == 2 && is_size(parts[0]) { parts[0].clone() } else { DEFAULT_SIZE.clone() }
+    let face = if parts.len() == 2 && is_face(parts[1]) { parts[1].clone() } else { DEFAULT_FACE.clone() }
+    (size, face)
+}

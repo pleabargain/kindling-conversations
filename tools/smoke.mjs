@@ -10,7 +10,7 @@ const step = await load(wasm);
 let model = null, seed = 1, slowest = 0;
 const send = (verb, arg = '') => {
   const t = performance.now();
-  const reply = step({ model, verb, arg, seed: seed++, day: '2026-12-28', saved: ['arts-02'], recent: [] });
+  const reply = step({ model, verb, arg, seed: seed++, day: '2026-12-28', saved: ['arts-02'], recent: [], font: '115:easy' });
   slowest = Math.max(slowest, performance.now() - t);
   model = reply.model;
   return reply;
@@ -32,5 +32,15 @@ for (let i = 0; i < 400; i++) { send('next'); memory.push(model.recent.length); 
 assert.equal(model.recent.length, 60);
 assert.ok(send('key', 'Escape').handled);
 assert.equal(model.session, null);
+
+has(send('open_link', 'card=words-01'), 'Shared card');
+has(send('share_card', 'words-01'), 'https://wa.me/?text=');
+assert.ok(send('share_copy').copy.endsWith('#card=words-01'));
+assert.equal(send('share_native').share.url, 'https://pleabargain.github.io/kindling-blood-lang/#card=words-01');
+send('shared', 'copied');
+assert.equal(model.share, null);
+assert.equal(send('open_link', 'main-content').handled, false);
+assert.equal(model.size + model.face, '115easy');
+assert.equal(send('size', '150').font, '150:easy');
 assert.throws(() => step({ nonsense: true }), /refused/);
 console.log(`ok: ${wasm.length} bytes, slowest step ${slowest.toFixed(1)} ms`);

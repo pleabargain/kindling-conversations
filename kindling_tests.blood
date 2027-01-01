@@ -44,7 +44,7 @@ test "every card is plain ASCII, has a nudge, fits a phone and is unique" {
 test "every theme, mood and control has an icon" {
     for i in 0..THEMES.len() { assert !icon_body(THEMES[i].icon).is_empty() }
     for i in 0..MOODS.len() { assert !icon_body(MOODS[i].icon).is_empty() }
-    for name in ["arrow_up_right", "arrow_right", "arrow_left", "bookmark", "lightbulb", "share", "shuffle", "sparkles", "close", "search", "chevron_down", "help", "house", "check", "layers", "compass", "flame"] {
+    for name in ["arrow_up_right", "arrow_right", "arrow_left", "bookmark", "lightbulb", "share", "shuffle", "sparkles", "close", "search", "chevron_down", "help", "house", "check", "layers", "compass", "flame", "type", "link", "github", "more", "reset"] {
         assert !icon_body(name).is_empty()
     }
 }
@@ -194,4 +194,114 @@ test "a request round-trips and stored ids survive" {
     assert r.html.contains("Skip the <em>small talk.</em>")
     let bad = step("{}") catch { std.json.Bad { .. } => "refused" }
     assert bad == "refused"
+}
+
+/// The part of a link after `#`.
+priv fn hash_of(url: str) -> str { url.replace("$SITE#", "") }
+
+test "every card link opens its card" {
+    for i in 0..DECK.len() {
+        let m = start()
+        send(mut m, "open_link", hash_of(card_link(i)))
+        assert current_card(m) == .Some(i)
+    }
+}
+
+test "every filter mix survives its link" {
+    let queries = ["", "work & play", "a=b#c?d", "it's \"q\" + 100%", "café ☕"]
+    for t in 0..THEMES.len() + 1 {
+        for d in 0..MOODS.len() + 1 {
+            for q in queries {
+                let theme: Option<u64> = if t < THEMES.len() { .Some(t) } else { .None }
+                let mood: Option<u64> = if d < MOODS.len() { .Some(d) } else { .None }
+                let m = start()
+                send(mut m, "open_link", hash_of(explore_link(theme, mood, q)))
+                assert m.tab == "browse" && m.theme == theme && m.mood == mood && m.query == q
+            }
+        }
+    }
+}
+
+test "unknown links change nothing" {
+    for bad in ["", "main-content", "card=", "card=nope-01", "card=words-31", "set=", "set=zzz", "explorer", "exploré"] {
+        let m = start()
+        send(mut m, "tab", "saved")
+        send(mut m, "tips", "")
+        send(mut m, "open_link", bad)
+        assert m.tab == "saved" && m.tips && m.session.is_none()
+    }
+    let m = start()
+    send(mut m, "open_link", "explore?theme=nope&q=%ZZ&x")
+    assert m.tab == "browse" && !has_filters(m)
+}
+
+test "a shared pile leaves the saved cards alone" {
+    let m = start()
+    send(mut m, "save", "words-01")
+    send(mut m, "open_link", "set=arts-02%2Cplay-30,gone-99")
+    assert ids_of(m.saved) == ["words-01"]
+    assert session_len(m) == 2 && current_card(m) == card_index("arts-02")
+}
+
+test "a link to saved cards holds the newest forty and says so" {
+    let m = start()
+    assert share_page(m).url == "$SITE#home"
+    send(mut m, "tab", "saved")
+    assert share_page(m).url == "$SITE#home"
+    for i in 0..40 { send(mut m, "save", card_id(i)) }
+    assert share_page(m).note.is_empty()
+    send(mut m, "save", card_id(40))
+    let s = share_page(m)
+    assert !s.note.is_empty() && s.url.starts_with("$SITE#set=${card_id(40)},")
+    assert s.url.split(",").len() == 40
+}
+
+test "share targets carry the encoded text and link" {
+    let s = share_card(0)
+    let link = "https%3A%2F%2Fpleabargain.github.io%2Fkindling-blood-lang%2F%23card%3Dwords-01"
+    let targets = targets_of(s)
+    assert targets.len() == 7
+    for t in targets {
+        assert t.href.contains(link)
+        assert !t.href.contains(" ") && !t.href.contains("\"") && !t.href.contains("\n")
+        assert !icon_body(t.icon).is_empty()
+    }
+    assert targets[2].href.contains("%0D%0A")
+}
+
+test "sheets close from the top and hold the arrow keys" {
+    let m = start()
+    send(mut m, "daily", "")
+    let card = current_card(m)
+    send(mut m, "fonts", "")
+    send(mut m, "share_page", "")
+    send(mut m, "key", "ArrowRight")
+    assert current_card(m) == card
+    send(mut m, "key", "Escape")
+    assert m.share.is_none() && m.fonts
+    send(mut m, "key", "Escape")
+    assert !m.fonts && current_card(m) == card
+    send(mut m, "key", "Escape")
+    assert m.session.is_none()
+}
+
+test "the text choice is checked, kept and reset" {
+    assert read_font("115:easy") == ("115", "easy")
+    assert read_font("999:serif") == ("100", "serif")
+    for bad in ["", "115", "x:y", "115:easy:z"] { assert read_font(bad) == ("100", "original") }
+    let m = start()
+    send(mut m, "size", "150")
+    send(mut m, "size", "'onload=")
+    send(mut m, "face", "easy")
+    assert render(m).contains("data-size='150' data-face='easy'")
+    send(mut m, "font_reset", "")
+    assert m.size == "100" && m.face == "original"
+}
+
+test "the source link is on every page" {
+    for tab in ["home", "browse", "saved"] {
+        let m = start()
+        send(mut m, "tab", tab)
+        assert render(m).contains("href='$REPO'")
+    }
 }

@@ -5,11 +5,12 @@ import { load } from './engine.js';
 
 const SAVED_KEY = 'kindling.saved.v1';
 const RECENT_KEY = 'kindling.recent.v1';
+const FONT_KEY = 'kindling.font.v1';
 const root = document.getElementById('root');
 
 let step, model = null;
 let toastId = null, toastTimer = 0;
-let dialogOpen = false, focusBefore = null, overflowBefore = '';
+let dialogs = [], overflowBefore = '';
 
 function readIds(key) {
   try {
@@ -17,8 +18,12 @@ function readIds(key) {
     return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
   } catch { return []; }
 }
-function writeIds(key, ids) {
-  try { localStorage.setItem(key, JSON.stringify(ids)); } catch { /* Full or blocked: keep going. */ }
+const writeIds = (key, ids) => store(key, JSON.stringify(ids));
+function stored(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function store(key, text) {
+  try { localStorage.setItem(key, text); } catch { /* Full or blocked: keep going. */ }
 }
 function today() {
   const d = new Date(), two = (n) => String(n).padStart(2, '0');
@@ -34,11 +39,13 @@ function send(verb, arg = '') {
     day: today(),
     saved: starting ? readIds(SAVED_KEY) : [],
     recent: starting ? readIds(RECENT_KEY) : [],
+    font: starting ? stored(FONT_KEY) : null,
   });
   const old = model;
   model = reply.model;
   if (String(old?.saved) !== String(model.saved)) writeIds(SAVED_KEY, reply.saved);
   if (String(old?.recent) !== String(model.recent)) writeIds(RECENT_KEY, reply.recent);
+  if (old && (old.size !== model.size || old.face !== model.face)) store(FONT_KEY, reply.font);
 
   const next = document.createElement('template');
   next.innerHTML = reply.html;
@@ -46,6 +53,7 @@ function send(verb, arg = '') {
   syncDialog();
   syncToast();
   if (reply.scroll) scrollTo({ top: 0, behavior: reply.scroll });
+  if (reply.copy) copy(reply.copy).then((done) => send('shared', done ? 'copied' : 'failed'));
   if (reply.share) share(reply.share);
   return reply.handled;
 }
@@ -94,19 +102,30 @@ function patchNode(old, fresh) {
 
 // ---- Dialog focus, toast timer, sharing ----
 
+// Dialogs can stack: a sheet over an open card. Only the top one can be used, and closing it
+// returns focus to where it was.
 function syncDialog() {
-  const dialog = root.querySelector('[aria-modal]');
-  if (dialog && !dialogOpen) {
-    focusBefore = document.activeElement;
+  const open = [...root.querySelectorAll('[aria-modal]')];
+  const keys = open.map((dialog) => dialog.closest('[data-key]').dataset.key);
+  let focus = null;
+  if (!dialogs.length && open.length) {
     overflowBefore = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    dialog.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
-  } else if (!dialog && dialogOpen) {
+  } else if (dialogs.length && !open.length) {
     document.body.style.overflow = overflowBefore;
-    if (focusBefore?.isConnected) focusBefore.focus({ preventScroll: true });
-    focusBefore = null;
   }
-  dialogOpen = Boolean(dialog);
+  const focused = document.activeElement;
+  while (dialogs.length && !keys.includes(dialogs.at(-1).key)) focus = dialogs.pop().before;
+  const top = open.at(-1);
+  for (const key of keys) {
+    if (dialogs.some((dialog) => dialog.key === key)) continue;
+    dialogs.push({ key, before: focused });
+    focus = top.querySelector('[data-autofocus]');
+  }
+  for (const part of root.querySelector('.app').children) {
+    part.inert = Boolean(top) && !part.contains(top) && !part.dataset.toast;
+  }
+  if (focus?.isConnected) focus.focus({ preventScroll: true });
 }
 
 function syncToast() {
@@ -117,17 +136,13 @@ function syncToast() {
   if (id !== null) toastTimer = setTimeout(() => send('toast_done', id), 2600);
 }
 
-async function share(text) {
-  if (typeof navigator.share === 'function') {
-    try {
-      await navigator.share({ title: 'A question from Kindling', text });
-      return;
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return;
-      // The share sheet is blocked: copy instead.
-    }
+async function share({ title, text, url }) {
+  try {
+    await navigator.share({ title, text, url });
+  } catch (error) {
+    if (error.name === 'AbortError') return; // Closed without sharing.
+    send('share_copy');
   }
-  send('shared', (await copy(text)) ? 'copied' : 'failed');
 }
 
 async function copy(text) {
@@ -139,7 +154,8 @@ async function copy(text) {
   area.value = text;
   area.readOnly = true;
   area.style.cssText = 'position:fixed;opacity:0';
-  document.body.append(area);
+  // Inside the open dialog: everything else is inert and cannot be selected.
+  (root.querySelector('.sheet-top [aria-modal]') ?? document.body).append(area);
   area.select();
   try { return document.execCommand('copy'); } catch { return false; } finally { area.remove(); }
 }
@@ -164,7 +180,7 @@ function listen() {
     if (event.target.dataset.backdrop) send(event.target.dataset.backdrop);
   });
   addEventListener('keydown', (event) => {
-    if (!dialogOpen || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!dialogs.length || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     if (['Escape', 'ArrowLeft', 'ArrowRight'].includes(event.key) && send('key', event.key)) event.preventDefault();
   });
 
@@ -182,13 +198,22 @@ function listen() {
   });
 }
 
+// Opens the page or card in the address, then clears it so that a reload does not open it again.
+function openLink() {
+  const hash = location.hash.slice(1);
+  if (hash && send('open_link', hash)) history.replaceState(null, '', location.pathname + location.search);
+}
+
 try {
   const response = await fetch('kindling.wasm');
   if (!response.ok) throw new Error(`kindling.wasm: ${response.status}`);
   step = await load(await response.arrayBuffer());
   root.replaceChildren();
+  document.documentElement.classList.toggle('can-share', typeof navigator.share === 'function');
   send('init');
   listen();
+  openLink();
+  addEventListener('hashchange', openLink);
 } catch (error) {
   console.error(error);
   root.textContent = `Kindling could not start: ${error.message}`;

@@ -2,7 +2,7 @@
 namespace kindling
 
 /// One message from the page. `model` is the last reply's model, or null to start; `saved` and
-/// `recent` are the stored card ids, read only when starting.
+/// `recent` are the stored card ids and `font` the stored text choice, read only when starting.
 @derive(std.Json)
 pub struct Request {
     pub model: Option<Model>
@@ -12,16 +12,20 @@ pub struct Request {
     pub day: str
     pub saved: Vec<str>
     pub recent: Vec<str>
+    pub font: Option<str>
 }
 
-/// The new state and page, the card ids to store, and what else the page must do.
+/// The new state and page, the card ids and text choice to store, and what else the page must do:
+/// `copy` a text, or open the device's share menu with `share`.
 @derive(std.Json)
 pub struct Reply {
     pub model: Model
     pub html: str
     pub saved: Vec<str>
     pub recent: Vec<str>
-    pub share: str
+    pub font: str
+    pub copy: str
+    pub share: Option<Share>
     pub scroll: str
     pub handled: bool
 }
@@ -29,14 +33,22 @@ pub struct Reply {
 /// Answers one request.
 pub fn step(request: str) -> str fails { std.json.Bad } {
     let q = std.json.decode<Request>(request)?
+    let starting = q.model.is_none()
     let m = q.model ?? new_model(q.day, q.saved, q.recent)
+    if starting {
+        let (size, face) = read_font(q.font ?? "")
+        m.size = size
+        m.face = face
+    }
     m.day = q.day.clone()
     let seed = q.seed
     let fx = update(mut m, q.verb, q.arg, mut seed)
     let html = render(m)
     let saved = ids_of(m.saved)
     let recent = ids_of(m.recent)
-    std.json.encode(Reply { model: move m, html, saved, recent, share: fx.share.clone(), scroll: fx.scroll.clone(), handled: fx.handled })
+    let font = "${m.size}:${m.face}"
+    let share: Option<Share> = if fx.native_share { m.share.clone() } else { .None }
+    std.json.encode(Reply { model: move m, html, saved, recent, font, copy: fx.copy.clone(), share, scroll: fx.scroll.clone(), handled: fx.handled })
 }
 
 /// Writes the reply to `request` into `out` and returns its whole length, which may exceed

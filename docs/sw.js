@@ -1,10 +1,11 @@
 // Offline copy of the app. The network comes first, so a new release never mixes with old files.
 // Other projects share this origin on GitHub Pages: only touch caches with our own prefix.
 const PREFIX = 'kindling-blood-';
-const CACHE = `${PREFIX}v1`;
+const CACHE = `${PREFIX}v2`;
 const SHELL = [
   './', 'app.js', 'engine.js', 'kindling.wasm', 'styles.css', 'fonts.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png',
   'fonts/fraunces-latin-full-normal.woff2', 'fonts/fraunces-latin-full-italic.woff2', 'fonts/manrope-latin-wght-normal.woff2',
+  'fonts/atkinson-hyperlegible-latin-400-normal.woff2', 'fonts/atkinson-hyperlegible-latin-700-normal.woff2',
 ];
 
 self.addEventListener('install', (event) => {
